@@ -3,10 +3,12 @@ const defaultWallet = '0x476ccb25d890a3bb936c1c6299a4382aaa13b24f';
 const samples = ['Noord', 'West', 'Centraal'].map((name, index) => ({
   label: 'DeNet Pool ' + name, address: '0x' + String(index + 1).repeat(40)
 }));
-const defaults = {wallets: [{address: defaultWallet, label: 'Hoofdwallet'}], pools: [], contract: ''};
+const tbyContract = '0xfa99c5a41eb33521cba06d5de0f9fd93837e5c99';
+const defaults = {wallets: [{address: defaultWallet, label: 'Hoofdwallet'}], pools: [], contract: tbyContract};
 let settings = defaults;
 try { settings = JSON.parse(localStorage.getItem('denet-settings')) || defaults; } catch {}
-let demo = !settings.contract;
+settings.contract ||= tbyContract;
+let demo = false;
 let result;
 let pending;
 let editType;
@@ -74,11 +76,15 @@ function render() {
   const units = (amount, divisor = 1) => {
     if (!data) return '—';
     const scale = 10n ** BigInt(data.decimals) * BigInt(divisor);
-    const cents = (amount * 100n + scale / 2n) / scale;
-    const fraction = String(cents % 100n).padStart(2, '0').replace(/0+$/, '');
-    return (cents / 100n).toLocaleString('nl-NL') + (fraction ? ',' + fraction : '') + ' TBY';
+    const precision = Math.min(18, data.decimals + (divisor > 1 ? 2 : 0));
+    const multiplier = 10n ** BigInt(precision);
+    const rounded = (amount * multiplier + scale / 2n) / scale;
+    const fraction = String(rounded % multiplier).padStart(precision, '0').replace(/0+$/, '');
+    return (rounded / multiplier).toLocaleString('nl-NL') + (fraction ? ',' + fraction : '') + ' TBY';
   };
   $('mode').textContent = demo ? 'Demodata' : 'Live · peaq';
+  $('balance').textContent = data?.balances
+    ? units(data.balances.reduce((total, balance) => total + BigInt(balance.raw), 0n)) : '—';
   $('incoming').textContent = units(incoming);
   $('rewards').textContent = units(rewards);
   $('average').textContent = units(rewards, days());
@@ -117,8 +123,11 @@ function render() {
   $('wallet-list').replaceChildren();
   settings.wallets.forEach(wallet => {
     const row = element('div', undefined, 'item');
+    const balance = data?.balances?.find(entry => entry.wallet === wallet.address);
     row.append(link(wallet.label, 'https://peaq.subscan.io/account/' + wallet.address + '?tab=internal_transaction'),
-      element('code', wallet.address), removeButton('wallets', wallet));
+      element('code', wallet.address));
+    if (balance) row.append(element('strong', units(BigInt(balance.raw))));
+    row.append(removeButton('wallets', wallet));
     $('wallet-list').append(row);
   });
   const selected = $('wallet-filter').value;
@@ -138,11 +147,32 @@ function render() {
   visible.forEach(row => {
     const tr = element('tr');
     const source = element('td', names.get(row.from) ?? short(row.from));
-    if (row.hash) source.append(link(' ↗', 'https://peaq.subscan.io/tx/' + row.hash));
+    if (row.hash) {
+      const input = element('button', 'Input', 'input-button');
+      input.onclick = () => showInput(row.hash);
+      source.append(link(' ↗', 'https://peaq.subscan.io/tx/' + row.hash), input);
+    }
     tr.append(element('td', dateFormat.format(new Date(row.date))), source,
       element('td', wallets.get(row.wallet) ?? short(row.wallet)), element('td', '+' + units(BigInt(row.raw)), 'positive'));
     table.append(tr);
   });
+}
+async function showInput(hash) {
+  const dialog = $('transaction');
+  dialog.dataset.hash = hash;
+  $('transaction-to').textContent = hash;
+  $('transaction-input').textContent = 'Input ophalen…';
+  dialog.showModal();
+  try {
+    const response = await fetch('/api/transaction?' + new URLSearchParams({hash}));
+    const transaction = await response.json();
+    if (!response.ok) throw new Error(transaction.error);
+    if (dialog.dataset.hash !== hash) return;
+    $('transaction-to').textContent = 'Doelcontract: ' + (transaction.to ?? 'Geen');
+    $('transaction-input').textContent = transaction.input || 'Geen input.';
+  } catch (error) {
+    if (dialog.dataset.hash === hash) $('transaction-input').textContent = error.message;
+  }
 }
 function reset() {
   pending?.abort();

@@ -18,6 +18,7 @@
   <div class="actions"><select id="days" aria-label="Periode"><option value="7">Laatste 7 dagen</option><option value="30">Laatste 30 dagen</option></select><button id="scan" class="primary">↻ &nbsp; Wallets scannen</button></div></header>
   <p id="status" role="status"></p>
   <section class="metrics" aria-label="Kerncijfers">
+    <article><i>◈</i><p>Actueel saldo</p><strong id="balance">—</strong><small>Saldo van alle toegevoegde wallets</small></article>
     <article><i>↓</i><p>Totaal ontvangen</p><strong id="incoming">—</strong><small>Externe TBY-ontvangsten</small></article>
     <article><i>◇</i><p>Poolopbrengst</p><strong id="rewards">—</strong><small>Uit gekoppelde poolcontracten</small></article>
     <article><i>↗</i><p>Gemiddeld per dag</p><strong id="average">—</strong><small>Inclusief dagen zonder uitbetaling</small></article>
@@ -34,5 +35,6 @@
   </section>
 </main>
 <dialog id="editor"><form id="editor-form"><h2 id="editor-title"></h2><label for="label">Naam</label><input id="label" maxlength="50" required><label for="entity-address">Adres</label><input id="entity-address" placeholder="0x…" pattern="0[xX][a-fA-F0-9]{40}" required><p id="editor-error" role="alert"></p><div class="actions"><button type="button" id="cancel">Annuleren</button><button class="primary">Toevoegen</button></div></form></dialog>
+<dialog id="transaction"><form method="dialog"><h2>Transactie-input</h2><p id="transaction-to"></p><pre id="transaction-input"></pre><button>Sluiten</button></form></dialog>
 </body>
 </html>

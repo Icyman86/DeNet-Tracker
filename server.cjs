@@ -80,7 +80,12 @@ async function scan(wallets, contract, days) {
       date: new Date(await timestamp(log.blockNumber) * 1000).toISOString()
     });
   }
-  return {decimals, rows, through: latest.number, startDate: new Date(cutoff * 1000).toISOString()};
+  const balances = await Promise.all(wallets.map(async wallet => {
+    const data = '0x70a08231' + wallet.slice(2).padStart(64, '0');
+    const balance = await rpc('eth_call', [{to: contract, data}, latest.number]);
+    return {wallet, raw: BigInt(balance).toString()};
+  }));
+  return {decimals, balances, rows, through: latest.number, startDate: new Date(cutoff * 1000).toISOString()};
 }
 
 const server = http.createServer(async (req, res) => {
@@ -90,6 +95,16 @@ const server = http.createServer(async (req, res) => {
     res.end(type === 'application/json' ? JSON.stringify(data) : data);
   };
   if (req.method !== 'GET') return send(405, {error: 'Methode niet toegestaan.'});
+  if (url.pathname === '/api/transaction') {
+    const hash = url.searchParams.get('hash');
+    if (!/^0x[0-9a-f]{64}$/i.test(hash)) return send(400, {error: 'Ongeldige transactiehash.'});
+    try {
+      const transaction = await rpc('eth_getTransactionByHash', [hash]);
+      return send(200, {to: transaction.to, input: transaction.input});
+    } catch (error) {
+      return send(502, {error: error.message});
+    }
+  }
   if (url.pathname === '/api/scan') {
     const wallets = [...new Set(url.searchParams.getAll('wallet').map(value => value.toLowerCase()))];
     const contract = url.searchParams.get('contract')?.toLowerCase();

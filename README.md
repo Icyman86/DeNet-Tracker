@@ -5,7 +5,13 @@
 3. Voer `npm start` uit. Er zijn geen npm-pakketten om vooraf te installeren.
 4. Open http://localhost:3000 in je browser. Laat de terminal open zolang je het dashboard gebruikt.
 
-De app opent met demodata zolang je geen TBY-contractadres hebt opgeslagen. Voor live scans voeg je onder Wallets en scaninstellingen het geverifieerde TBY-contractadres op peaq toe. Koppel onder Pools de uitbetalingsadressen van de pools die je wilt volgen. Live scans gebruiken standaard https://evm.peaq.network en vereisen een werkende internetverbinding.
+Het TBY-contract op peaq staat vooraf ingevuld. Kies **Wallets scannen** om
+het actuele saldo per wallet en de ontvangsten in de gekozen periode op te
+halen. Live scans gebruiken standaard https://evm.peaq.network.
+Koppel onder **Pools** de uitbetalingsadressen waarvan je de opbrengst wilt
+volgen. Via **Input** bij een transactie kun je het doelcontract en de ruwe
+calldata bekijken. Voor automatische poolnummers is de ABI of een
+geverifieerde beschrijving van de betreffende contractaanroep nodig.
 
 Druk op Ctrl+C in de terminal om de app te stoppen.
 

@@ -1,0 +1,1 @@
+{"name":"denet-tracker","private":true,"type":"module","scripts":{"start":"node --use-env-proxy server.js"},"engines":{"node":">=24"}}

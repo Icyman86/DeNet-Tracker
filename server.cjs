@@ -1,5 +1,12 @@
-import http from 'node:http';
-import {readFile} from 'node:fs/promises';
+const http = require('node:http');
+const {readFile} = require('node:fs/promises');
+const {join} = require('node:path');
+const {spawn} = require('node:child_process');
+const {getAsset, isSea} = require('node:sea');
+
+const packaged = isSea();
+const host = packaged ? '127.0.0.1' : process.env.HOST || '127.0.0.1';
+const port = Number(process.env.PORT || 3000);
 
 const rpcUrl = process.env.PEAQ_RPC_URL || 'https://evm.peaq.network';
 const address = /^0x[0-9a-f]{40}$/i;
@@ -76,7 +83,7 @@ async function scan(wallets, contract, days) {
   return {decimals, rows, through: latest.number, startDate: new Date(cutoff * 1000).toISOString()};
 }
 
-http.createServer(async (req, res) => {
+const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, 'http://localhost');
   const send = (status, data, type = 'application/json') => {
     res.writeHead(status, {'Content-Type': type + '; charset=utf-8', 'Cache-Control': 'no-store'});
@@ -95,6 +102,30 @@ http.createServer(async (req, res) => {
   }
   const file = Object.hasOwn(files, url.pathname) && files[url.pathname];
   if (!file) return send(404, {error: 'Pagina niet gevonden.'});
-  try { send(200, await readFile(new URL('./public/' + file[0], import.meta.url)), file[1]); }
+  try {
+    const content = packaged ? getAsset(file[0], 'utf8') : await readFile(join(__dirname, 'public', file[0]));
+    send(200, content, file[1]);
+  }
   catch { send(500, {error: 'Bestand kon niet worden geladen.'}); }
-}).listen(Number(process.env.PORT || 3000), process.env.HOST || '127.0.0.1');
+});
+
+server.on('error', error => {
+  console.error(error.code === 'EADDRINUSE'
+    ? 'DeNet Tracker kon niet starten. Poort ' + port + ' wordt al gebruikt.'
+    : 'DeNet Tracker kon niet starten. ' + error.message);
+  if (packaged && process.platform === 'win32' && process.stdin.isTTY) {
+    console.error('Druk op Enter om dit venster te sluiten.');
+    process.stdin.once('data', () => process.exit(1));
+  } else process.exitCode = 1;
+});
+
+server.listen(port, host, () => {
+  if (!packaged || process.platform !== 'win32') return;
+  const url = 'http://127.0.0.1:' + server.address().port + '/';
+  console.log('DeNet Tracker draait op ' + url);
+  console.log('Laat dit venster open. Sluit het venster om DeNet Tracker te stoppen.');
+  const browser = spawn('rundll32.exe', ['url.dll,FileProtocolHandler', url], {
+    stdio: 'ignore', windowsHide: true
+  });
+  browser.on('error', () => console.error('Open dit adres zelf in je browser. ' + url));
+});

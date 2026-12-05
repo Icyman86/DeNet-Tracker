@@ -3,11 +3,9 @@ const defaultWallet = '0x476ccb25d890a3bb936c1c6299a4382aaa13b24f';
 const samples = ['Noord', 'West', 'Centraal'].map((name, index) => ({
   label: 'DeNet Pool ' + name, address: '0x' + String(index + 1).repeat(40)
 }));
-const tbyContract = '0xfa99c5a41eb33521cba06d5de0f9fd93837e5c99';
-const defaults = {wallets: [{address: defaultWallet, label: 'Hoofdwallet'}], pools: [], contract: tbyContract};
+const defaults = {wallets: [{address: defaultWallet, label: 'Hoofdwallet'}], pools: []};
 let settings = defaults;
 try { settings = JSON.parse(localStorage.getItem('denet-settings')) || defaults; } catch {}
-settings.contract ||= tbyContract;
 let demo = false;
 let result;
 let pending;
@@ -16,6 +14,7 @@ const save = () => localStorage.setItem('denet-settings', JSON.stringify(setting
 const days = () => Number($('days').value);
 const dateAt = offset => new Date(Date.parse(new Date().toISOString().slice(0, 10)) + offset * 86400000).toISOString();
 const dateFormat = new Intl.DateTimeFormat('nl-NL', {day: 'numeric', month: 'short', timeZone: 'UTC'});
+const timeFormat = new Intl.DateTimeFormat('nl-NL', {dateStyle: 'medium', timeStyle: 'medium', timeZone: 'UTC'});
 const short = address => address.slice(0, 6) + '…' + address.slice(-4);
 
 function element(tag, value, className) {
@@ -37,11 +36,14 @@ function example() {
   for (let offset = 0; offset < days(); offset++) {
     samples.forEach((pool, index) => rows.push({
       date: dateAt(-offset), wallet: defaultWallet, from: pool.address,
+      kind: 'pool', status: 'assigned', poolId: String(index + 21), licenseIds: [String(index + 1)],
       raw: String(Math.round(amounts[(offset + 2) % 7] * [1, 0.46, 0.19][index]))
     }));
   }
-  rows.push({wallet: defaultWallet, date: dateAt(-1), from: '0x' + '4'.repeat(40), raw: '125'});
-  return {rows, decimals: 1, startDate: dateAt(1 - days())};
+  rows.push({wallet: defaultWallet, date: dateAt(-1), from: '0x' + '4'.repeat(40), raw: '125', kind: 'other', status: 'other', licenseIds: []});
+  return {rows, decimals: 1, startDate: dateAt(1 - days()), averageUntil: dateAt(0),
+    balances: [{wallet: defaultWallet, raw: '433'}],
+    licenses: samples.map((_, index) => ({id: String(index + 1), wallet: defaultWallet, currentPool: String(index + 21)}))};
 }
 function removeButton(type, entry) {
   const button = element('button', '×');
@@ -54,40 +56,75 @@ function removeButton(type, entry) {
   };
   return button;
 }
+const rawSum = rows => rows.reduce((total, row) => total + BigInt(row.raw), 0n);
+const statusLabels = {
+  assigned: 'Eenduidig gekoppeld', shared: 'Gedeeld, niet toegewezen',
+  unknown: 'Licentie onbekend', other: 'Geen herkende poolbeloning'
+};
+function appendRow(table, values) {
+  const row = element('tr');
+  for (const value of values) {
+    const cell = element('td');
+    if (value instanceof Node) cell.append(value);
+    else cell.textContent = value;
+    row.append(cell);
+  }
+  table.append(row);
+}
+function emptyRow(table, message, columns) {
+  appendRow(table, [message]);
+  table.lastElementChild.firstElementChild.colSpan = columns;
+}
 function render() {
   const data = demo ? example() : result;
-  const pools = demo ? samples : settings.pools;
-  const names = new Map(pools.map(pool => [pool.address, pool.label]));
-  const wallets = new Map(settings.wallets.map(wallet => [wallet.address, wallet.label]));
-  const rows = data?.rows.filter(row => row.from !== row.wallet && !wallets.has(row.from)) ?? [];
-  const amounts = new Map();
+  const walletEntries = settings.wallets;
+  const wallets = new Map(walletEntries.map(wallet => [wallet.address, wallet.label]));
+  const names = new Map(settings.pools.map(pool => [pool.address, pool.label]));
+  const filter = $('wallet-filter');
+  const selected = wallets.has(filter.value) ? filter.value : '';
+  filter.replaceChildren(new Option('Alle wallets', ''), ...walletEntries.map(wallet => new Option(wallet.label, wallet.address)));
+  filter.value = selected;
+  const inScope = entry => !selected || entry.wallet === selected;
+  const allRows = data?.rows ?? [];
+  const rows = allRows.filter(inScope);
+  const rewarded = rows.filter(row => row.kind === 'pool');
   const daily = new Map();
-  let incoming = 0n;
-  let rewards = 0n;
-  for (const row of rows) {
+  const poolTotals = new Map();
+  const licenseTotals = new Map();
+  for (const row of rewarded) {
     const raw = BigInt(row.raw);
-    incoming += raw;
-    if (!names.has(row.from)) continue;
-    rewards += raw;
-    amounts.set(row.from, (amounts.get(row.from) ?? 0n) + raw);
     const date = row.date.slice(0, 10);
     daily.set(date, (daily.get(date) ?? 0n) + raw);
+    const key = row.poolId ?? row.from;
+    const pool = poolTotals.get(key) ?? {id: row.poolId, from: row.from, amount: 0n, count: 0};
+    pool.amount += raw;
+    pool.count++;
+    poolTotals.set(key, pool);
+    if (row.status !== 'assigned') continue;
+    const id = row.licenseIds[0];
+    const license = licenseTotals.get(id) ?? {amount: 0n, count: 0, pools: new Set()};
+    license.amount += raw;
+    license.count++;
+    if (row.poolId !== null) license.pools.add(row.poolId);
+    licenseTotals.set(id, license);
   }
+  const elapsedDays = data ? (Date.parse(data.averageUntil) - Date.parse(data.startDate)) / 86400000 : 0;
   const units = (amount, divisor = 1) => {
-    if (!data) return '—';
+    if (!data || amount == null || divisor < 1) return '—';
     const scale = 10n ** BigInt(data.decimals) * BigInt(divisor);
-    const precision = Math.min(18, data.decimals + (divisor > 1 ? 2 : 0));
-    const multiplier = 10n ** BigInt(precision);
+    const multiplier = 10n ** 18n;
     const rounded = (amount * multiplier + scale / 2n) / scale;
-    const fraction = String(rounded % multiplier).padStart(precision, '0').replace(/0+$/, '');
+    if (amount > 0n && rounded === 0n) return '< 0,000000000000000001 TBY';
+    const fraction = String(rounded % multiplier).padStart(18, '0').replace(/0+$/, '');
     return (rounded / multiplier).toLocaleString('nl-NL') + (fraction ? ',' + fraction : '') + ' TBY';
   };
+  const average = payments => units(rawSum(payments.filter(row => row.kind === 'pool' && row.date < data?.averageUntil)), elapsedDays);
+  const balances = data?.balances.filter(inScope);
   $('mode').textContent = demo ? 'Demodata' : 'Live · peaq';
-  $('balance').textContent = data?.balances
-    ? units(data.balances.reduce((total, balance) => total + BigInt(balance.raw), 0n)) : '—';
-  $('incoming').textContent = units(incoming);
-  $('rewards').textContent = units(rewards);
-  $('average').textContent = units(rewards, days());
+  $('balance').textContent = balances?.length && balances.every(entry => entry.raw !== null) ? units(rawSum(balances)) : '—';
+  $('incoming').textContent = units(rawSum(rows));
+  $('rewards').textContent = units(rawSum(rewarded));
+  $('average').textContent = average(rewarded);
   const chart = $('chart');
   chart.replaceChildren();
   if (data) {
@@ -98,10 +135,11 @@ function render() {
     const bars = element('div', undefined, 'bars');
     dates.forEach((date, index) => {
       const column = element('div', undefined, 'column');
-      const bar = element('div', undefined, 'bar');
+      const partial = date >= new Date(data.averageUntil);
+      const bar = element('div', undefined, partial ? 'bar partial' : 'bar');
       bar.style.height = Number(values[index] * 1000n / max) / 10 + '%';
       const label = dateFormat.format(date);
-      bar.title = label + ' · ' + units(values[index]);
+      bar.title = label + ' · ' + units(values[index]) + (partial ? ' · onvolledige dag' : '');
       bar.setAttribute('role', 'img');
       bar.setAttribute('aria-label', bar.title);
       column.append(bar, element('span', days() === 7 || index % 5 === 0 ? label : ''));
@@ -110,52 +148,67 @@ function render() {
     chart.append(bars);
   } else chart.append(element('p', 'Scan je wallets om de dagopbrengsten te laden.', 'empty'));
 
-  $('pool-list').replaceChildren();
-  if (!pools.length) $('pool-list').append(element('p', 'Voeg een poolcontract toe om transfers te koppelen.', 'empty'));
-  pools.forEach(pool => {
+  const poolList = $('pool-list');
+  poolList.replaceChildren();
+  if (!poolTotals.size) poolList.append(element('p', data ? 'Geen herkende poolbetalingen in de selectie.' : 'Scan je wallets om poolbetalingen te laden.', 'empty'));
+  for (const pool of poolTotals.values()) {
     const row = element('div', undefined, 'item');
-    const info = element('div', pool.label);
-    info.append(element('small', demo ? 'Voorbeeldpool' : short(pool.address)));
-    row.append(element('i', '◇'), info, element('strong', units(amounts.get(pool.address) ?? 0n)));
-    if (!demo) row.append(removeButton('pools', pool));
-    $('pool-list').append(row);
-  });
-  $('wallet-list').replaceChildren();
-  settings.wallets.forEach(wallet => {
+    const info = element('div', pool.id ? 'Pool ' + pool.id : 'Pool-ID onbekend');
+    info.append(element('small', pool.count + ' betalingen · ' + (names.get(pool.from) ?? short(pool.from))));
+    row.append(element('i', '◇'), info, element('strong', units(pool.amount)));
+    poolList.append(row);
+  }
+  for (const pool of settings.pools) {
     const row = element('div', undefined, 'item');
-    const balance = data?.balances?.find(entry => entry.wallet === wallet.address);
-    row.append(link(wallet.label, 'https://peaq.subscan.io/account/' + wallet.address + '?tab=internal_transaction'),
-      element('code', wallet.address));
-    if (balance) row.append(element('strong', units(BigInt(balance.raw))));
-    row.append(removeButton('wallets', wallet));
-    $('wallet-list').append(row);
-  });
-  const selected = $('wallet-filter').value;
-  $('wallet-filter').replaceChildren(new Option('Alle wallets', ''), ...settings.wallets.map(wallet => new Option(wallet.label, wallet.address)));
-  $('wallet-filter').value = wallets.has(selected) ? selected : '';
+    row.append(element('span', pool.label + ' · adreslabel ' + short(pool.address)), removeButton('pools', pool));
+    poolList.append(row);
+  }
+
+  const walletList = $('wallet-list');
+  walletList.replaceChildren();
+  for (const wallet of walletEntries) {
+    const payments = allRows.filter(row => row.wallet === wallet.address);
+    const balance = data?.balances.find(entry => entry.wallet === wallet.address);
+    const account = link(wallet.label, 'https://peaq.subscan.io/account/' + wallet.address);
+    account.title = wallet.address;
+    appendRow(walletList, [account, balance?.raw != null ? units(BigInt(balance.raw)) : '—',
+      units(rawSum(payments)), units(rawSum(payments.filter(row => row.kind === 'pool'))),
+      units(rawSum(payments.filter(row => row.kind === 'other'))), average(payments), removeButton('wallets', wallet)]);
+  }
+
+  const licenses = new Map();
+  for (const license of data?.licenses.filter(inScope) ?? []) {
+    const records = licenses.get(license.id) ?? [];
+    records.push(license);
+    licenses.set(license.id, records);
+  }
+  const licenseTable = $('license-rows');
+  licenseTable.replaceChildren();
+  if (!licenses.size) emptyRow(licenseTable, 'Geen bekende licenties in deze selectie.', 6);
+  for (const [id, records] of licenses) {
+    const total = licenseTotals.get(id);
+    const currentPools = [...new Set(records.map(record => record.currentPool).filter(Boolean))];
+    appendRow(licenseTable, [id, currentPools.join(', ') || 'Onbekend', [...(total?.pools ?? [])].join(', ') || '—',
+      records.map(record => record.wallet).join(', '), String(total?.count ?? 0), units(total?.amount ?? 0n)]);
+  }
+
   const table = $('rows');
   table.replaceChildren();
-  const visible = rows.filter(row => !$('wallet-filter').value || row.wallet === $('wallet-filter').value)
-    .sort((a, b) => b.date.localeCompare(a.date));
-  if (!visible.length) {
-    const tr = element('tr');
-    const cell = element('td', data ? 'Geen ontvangsten voor deze selectie.' : 'Nog geen scanresultaten.', 'empty');
-    cell.colSpan = 4;
-    tr.append(cell);
-    table.append(tr);
-  }
-  visible.forEach(row => {
-    const tr = element('tr');
-    const source = element('td', names.get(row.from) ?? short(row.from));
+  if (!rows.length) emptyRow(table, data ? 'Geen ontvangsten voor deze selectie.' : 'Nog geen scanresultaten.', 8);
+  for (const row of [...rows].sort((a, b) => b.date.localeCompare(a.date))) {
+    const controls = element('span');
     if (row.hash) {
       const input = element('button', 'Input', 'input-button');
       input.onclick = () => showInput(row.hash);
-      source.append(link(' ↗', 'https://peaq.subscan.io/tx/' + row.hash), input);
+      controls.append(link('Subscan ↗', 'https://peaq.subscan.io/tx/' + row.hash), input);
     }
-    tr.append(element('td', dateFormat.format(new Date(row.date))), source,
-      element('td', wallets.get(row.wallet) ?? short(row.wallet)), element('td', '+' + units(BigInt(row.raw)), 'positive'));
-    table.append(tr);
-  });
+    const source = row.kind === 'pool' ? row.poolId ? 'Pool ' + row.poolId : 'Pool-ID onbekend' : names.get(row.from) ?? short(row.from);
+    const status = element('span', statusLabels[row.status]);
+    if (row.reason) status.title = row.reason;
+    appendRow(table, [timeFormat.format(new Date(row.date)), source, row.wallet,
+      row.licenseIds.join(', ') || '—', status, row.logIndex ?? '—', controls,
+      element('span', '+' + units(BigInt(row.raw)), 'positive')]);
+  }
 }
 async function showInput(hash) {
   const dialog = $('transaction');
@@ -194,7 +247,7 @@ function edit(type) {
   editType = type;
   $('editor-form').reset();
   $('editor-error').textContent = '';
-  $('editor-title').textContent = type === 'wallets' ? 'Wallet toevoegen' : 'Pool koppelen';
+  $('editor-title').textContent = type === 'wallets' ? 'Wallet toevoegen' : 'Pooladres labelen';
   $('editor').showModal();
 }
 $('add-wallet').onclick = () => edit('wallets');
@@ -217,29 +270,20 @@ $('editor-form').onsubmit = event => {
     reset();
   } else render();
 };
-$('contract').value = settings.contract;
-$('token-form').onsubmit = event => {
-  event.preventDefault();
-  settings.contract = $('contract').value.toLowerCase();
-  save();
-  demo = false;
-  reset();
-};
 $('demo').onclick = () => { demo = true; reset(); };
 $('days').onchange = reset;
 $('wallet-filter').onchange = render;
 $('scan').onclick = async () => {
   demo = false;
   reset();
-  if (!settings.contract || !settings.wallets.length) {
-    $('status').textContent = 'Sla een TBY-contractadres op en voeg minimaal één wallet toe.';
+  if (!settings.wallets.length) {
+    $('status').textContent = 'Voeg minimaal één wallet toe.';
     $('wallets').scrollIntoView();
-    if (!settings.contract) $('contract').focus();
     return;
   }
   const controller = new AbortController();
   pending = controller;
-  const query = new URLSearchParams({contract: settings.contract, days: days()});
+  const query = new URLSearchParams({days: days()});
   settings.wallets.forEach(wallet => query.append('wallet', wallet.address));
   $('scan').disabled = true;
   $('status').textContent = 'Wallets scannen op peaq…';
@@ -249,7 +293,8 @@ $('scan').onclick = async () => {
     if (pending !== controller) return;
     if (!response.ok) throw new Error(data.error);
     result = data;
-    $('status').textContent = 'Scan voltooid tot en met blok ' + Number(data.through).toLocaleString('nl-NL') + '.';
+    $('status').textContent = 'Scan voltooid tot en met blok ' + Number(data.through).toLocaleString('nl-NL') + '. Gemiddelde over volledige UTC-dagen. ' +
+      (data.warnings.length ? 'Onvolledig: ' + data.warnings.join(' ') : '');
   } catch (error) {
     if (pending === controller) $('status').textContent = 'Scan mislukt. ' + error.message;
   } finally {

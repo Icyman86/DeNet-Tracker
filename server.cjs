@@ -1,6 +1,7 @@
 const http = require('node:http');
 const {readFile} = require('node:fs/promises');
-const {join} = require('node:path');
+const {join, dirname} = require('node:path');
+const {scan, verifiedProfiles} = require('./tracker.cjs');
 const {spawn} = require('node:child_process');
 const {getAsset, isSea} = require('node:sea');
 
@@ -10,8 +11,7 @@ const port = Number(process.env.PORT || 3000);
 
 const rpcUrl = process.env.PEAQ_RPC_URL || 'https://evm.peaq.network';
 const address = /^0x[0-9a-f]{40}$/i;
-const transfer = '0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef';
-const hex = number => '0x' + number.toString(16);
+const profilePath = process.env.DENET_POOL_PROFILES || join(packaged ? dirname(process.execPath) : __dirname, 'pool-profiles.json');
 const files = {'/': ['index.html', 'text/html'], '/style.css': ['style.css', 'text/css'], '/app.js': ['app.js', 'text/javascript']};
 
 async function rpc(method, params = []) {
@@ -37,64 +37,13 @@ function decodePoolCandidates(input) {
   return entries.map(word => BigInt('0x' + word).toString());
 }
 
-async function scan(wallets, contract, days) {
-  if (Number(await rpc('eth_chainId')) !== 3338) throw new Error('Het RPC-adres verwijst niet naar peaq mainnet.');
-  const latest = await rpc('eth_getBlockByNumber', ['latest', false]);
-  const decimals = Number(await rpc('eth_call', [{to: contract, data: '0x313ce567'}, latest.number]));
-  if (!Number.isInteger(decimals) || decimals < 0 || decimals > 255) throw new Error('Ongeldige ERC-20 decimalen.');
-  const cutoff = Date.parse(new Date().toISOString().slice(0, 10)) / 1000 - (days - 1) * 86400;
-  if (Number(latest.timestamp) < cutoff) throw new Error('Het laatste peaq-blok valt buiten de gekozen periode.');
-  const timestamps = new Map([[latest.number, Number(latest.timestamp)]]);
-  async function timestamp(block) {
-    if (!timestamps.has(block)) {
-      const result = await rpc('eth_getBlockByNumber', [block, false]);
-      timestamps.set(block, Number(result.timestamp));
-    }
-    return timestamps.get(block);
+async function loadProfiles() {
+  try {
+    return verifiedProfiles(JSON.parse(await readFile(profilePath, 'utf8')));
+  } catch (error) {
+    if (error.code === 'ENOENT' && !process.env.DENET_POOL_PROFILES) return verifiedProfiles();
+    throw error;
   }
-  const head = Number(latest.number);
-  let first = 0;
-  let last = head;
-  while (first < last) {
-    const middle = Math.floor((first + last) / 2);
-    if (await timestamp(hex(middle)) < cutoff) first = middle + 1;
-    else last = middle;
-  }
-  const recipients = wallets.map(wallet => '0x' + wallet.slice(2).padStart(64, '0'));
-  const logs = [];
-  let pageSize = 5000;
-  for (let start = first; start <= head;) {
-    const end = Math.min(head, start + pageSize - 1);
-    try {
-      const result = await rpc('eth_getLogs', [{
-        address: contract, fromBlock: hex(start), toBlock: hex(end), topics: [transfer, null, recipients]
-      }]);
-      logs.push(...result);
-      start = end + 1;
-    } catch (error) {
-      if (!/\(-?\d+\)/.test(error.message) || pageSize <= 625) throw error;
-      pageSize = Math.floor(pageSize / 2);
-    }
-  }
-  const rows = [];
-  const seen = new Set();
-  for (const log of logs.reverse()) {
-    if (log.removed || log.topics.length !== 3 || !/^0x[0-9a-f]{64}$/i.test(log.data)) continue;
-    const id = log.transactionHash + ':' + log.logIndex;
-    if (seen.has(id)) continue;
-    seen.add(id);
-    rows.push({
-      hash: log.transactionHash, from: '0x' + log.topics[1].slice(-40).toLowerCase(),
-      wallet: '0x' + log.topics[2].slice(-40).toLowerCase(), raw: BigInt(log.data).toString(),
-      date: new Date(await timestamp(log.blockNumber) * 1000).toISOString()
-    });
-  }
-  const balances = await Promise.all(wallets.map(async wallet => {
-    const data = '0x70a08231' + wallet.slice(2).padStart(64, '0');
-    const balance = await rpc('eth_call', [{to: contract, data}, latest.number]);
-    return {wallet, raw: BigInt(balance).toString()};
-  }));
-  return {decimals, balances, rows, through: latest.number, startDate: new Date(cutoff * 1000).toISOString()};
 }
 
 const server = http.createServer(async (req, res) => {
@@ -119,12 +68,11 @@ const server = http.createServer(async (req, res) => {
   }
   if (url.pathname === '/api/scan') {
     const wallets = [...new Set(url.searchParams.getAll('wallet').map(value => value.toLowerCase()))];
-    const contract = url.searchParams.get('contract')?.toLowerCase();
     const days = Number(url.searchParams.get('days'));
-    if (!address.test(contract) || !wallets.length || wallets.length > 10 || wallets.some(wallet => !address.test(wallet)) || ![7, 30].includes(days)) {
-      return send(400, {error: 'Gebruik een geldig tokencontract, één tot tien wallets en een periode van 7 of 30 dagen.'});
+    if (!wallets.length || wallets.length > 10 || wallets.some(wallet => !address.test(wallet)) || ![7, 30].includes(days)) {
+      return send(400, {error: 'Gebruik één tot tien wallets en een periode van 7 of 30 dagen.'});
     }
-    try { return send(200, await scan(wallets, contract, days)); }
+    try { return send(200, await scan(rpc, wallets, days, {profiles: await loadProfiles()})); }
     catch (error) { return send(502, {error: error.message}); }
   }
   const file = Object.hasOwn(files, url.pathname) && files[url.pathname];

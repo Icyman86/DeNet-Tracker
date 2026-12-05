@@ -1,1 +1,1 @@
-{"name":"denet-tracker","private":true,"type":"module","scripts":{"start":"node --use-env-proxy server.cjs","build:windows":"node scripts/build-windows.cjs"},"engines":{"node":">=24"},"devDependencies":{"postject":"1.0.0-alpha.6"}}
+{"name":"denet-tracker","private":true,"type":"module","scripts":{"start":"node --use-env-proxy server.cjs","build:windows":"node scripts/build-windows.cjs","test":"node --test"},"engines":{"node":">=24"},"devDependencies":{"esbuild":"0.28.2","postject":"1.0.0-alpha.6"}}

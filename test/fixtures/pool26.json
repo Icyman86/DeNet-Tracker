@@ -1,0 +1,15 @@
+{
+  "wallet": "0x476ccb25d890a3bb936c1c6299a4382aaa13b24f",
+  "pool": "0xfef4d0071e5f0077fe6ef0c4bfc02be13d758b45",
+  "poolId": "26",
+  "license": "2135",
+  "snapshot": "0x3588e423586ee89cae414a05731554a56222a5f95e5142e442986d04b7025ab7",
+  "secondSnapshotWord": 46263,
+  "payments": [
+    {"hash": "0x21bf2f17ce73ebb42557116dd7a5b785fafb199f7ed8deee5b5374fabdb43dc0", "index": "0x92", "raw": "2589971665505"},
+    {"hash": "0x35b892346fab609afb6e15784ca639bb7d51da0a9624b5c175a23ab6988843e6", "index": "0x92", "raw": "2580523897373"},
+    {"hash": "0x8965677116a39320b0727bcbe714975dac006c454f65ce53eb7c1803468a2387", "index": "0x93", "raw": "2572669601610"}
+  ],
+  "otherWalletBatch": "0xd3f2968d44b0e4f969b548bff281314003b5abc0c463ff73625fa921e933f4d4",
+  "expectedTotal": "7743165164488"
+}

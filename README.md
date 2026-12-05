@@ -1,37 +1,118 @@
-# DeNet Tracker lokaal starten
+# DeNet Tracker
 
-1. Installeer Node.js 24 LTS of nieuwer via https://nodejs.org/.
-2. Pak het ZIP-bestand uit en open een terminal in de map DeNet-Tracker.
-3. Voer `npm start` uit. Er zijn geen npm-pakketten om vooraf te installeren.
-4. Open http://localhost:3000 in je browser. Laat de terminal open zolang je het dashboard gebruikt.
+DeNet Tracker scant publieke TBY-gegevens op peaq-mainnet (chain ID 3338).
+Kies wallets en een periode van 7 of 30 kalenderdagen in UTC. De walletfilter
+bovenaan bepaalt de scope van het overzicht, de pools, de licenties en de
+transacties. De walletlijst toont de afzonderlijke cijfers voor alle
+toegevoegde wallets. Het vaste TBY-contract is
+`0xFA99C5A41EB33521CBa06d5De0F9Fd93837E5C99`.
 
-Het TBY-contract op peaq staat vooraf ingevuld. Kies **Wallets scannen** om
-het actuele saldo per wallet en de ontvangsten in de gekozen periode op te
-halen. Live scans gebruiken standaard https://evm.peaq.network.
-Koppel onder **Pools** de uitbetalingsadressen waarvan je de opbrengst wilt
-volgen. Via **Input** bij een transactie kun je het doelcontract en de ruwe
-calldata bekijken. Voor aanroepen met selector `0x7177db87` toont **Input**
-ook de mogelijke poolnummers uit de lijst. Voor toewijzing van een
-individuele uitbetaling aan een pool is een geverifieerd contractevent of
-een andere koppeling met de transfer nodig.
+- **Saldo** gebruikt ERC-20 `balanceOf` op het laatste gescande blok.
+- **Ontvangen** telt alle inkomende TBY-logs in de periode, ook transfers
+  tussen ingevoerde wallets. Dit is een bruto-ontvangsttotaal.
+- **Poolopbrengst** telt de inkomende transfers van bekende DeNet-pooladressen.
+  Overige of nog niet herkende transfers staan apart. Een handmatig poollabel
+  verandert de herkenning of de cijfers niet.
+- **Gemiddelde per dag** gebruikt alleen volledige UTC-dagen in het
+  scanbereik, inclusief dagen zonder betaling. Ontvangsten vandaag blijven
+  zichtbaar in het totaal en de grafiek. Een achterlopende RPC kan maken
+  dat ook eerdere onvolledige dagen buiten het gemiddelde vallen.
 
-Druk op Ctrl+C in de terminal om de app te stoppen.
+Alle bedragen blijven intern gehele basiseenheden. De interface toont
+maximaal 18 decimalen. Voor een positief, kleiner daggemiddelde toont ze
+`< 0,000000000000000001 TBY`.
+
+## Toewijzing aan pools en licenties
+
+De scanner gebruikt uitsluitend `Transfer`-logs van het vaste TBY-contract.
+De afzender in de log bepaalt het poolcontract. Alleen transfers naar de
+geselecteerde wallets tellen mee. De unieke sleutel is
+chain ID, transactiehash en logindex. Meerdere logs per batch blijven behouden.
+Voor bekende poolcontracten leest de scanner pool-ID via `0xe0d7d0e9` op het
+betalingsblok. Inhoud van batchcall `0x7177db87` wordt alleen getoond bij **Input**.
+
+Van het opgegeven snapshot leest de app licentie-ID uit het eerste
+ABI-woord van `0x8929ed2f` en controleert ze de geslaagde receipt en het
+doelcontract. Het tweede en derde woord spelen geen rol. Snapshots zijn geen
+betalingen en bewijzen geen actueel poollidmaatschap. Het snapshot is een
+aanvullende bron van bekende licenties, naast de actuele leden van
+geconfigureerde pools. Er is geen algemene historische snapshot-index.
+
+Voor licentietoewijzing leest de app de volledige ledenlijst voor en na het
+betalingsblok. Ze vraagt de beloningsadressen op met `0xd0018234(uint32)`
+bij poolmanager `0x591e97ec28476762bc376000258715682a14ff04`. Resultaten
+worden per blok en aanroep gecachet. De app vereist een consistente ledenlijst
+en overeenkomende kandidaten. Ze controleert met
+`debug_traceBlockByNumber` (prestateTracer in diffmodus) of pool of manager in
+het blok veranderde. Ze controleert ook de opslagcontexten in
+`debug_traceTransaction` om tijdelijke writes tijdens de betaling te signaleren.
+Een write, onleesbare trace, onbekende callframe of onvolledige historische
+data leidt tot een conservatieve onbekende status.
+
+Eén kandidaat telt mee op licentieniveau. Bij meerdere kandidaten wordt de
+betaling één keer bij de pool en wallet opgeteld en staat ze als **Gedeeld, niet
+toegewezen** in de transactielijst. Bekende licenties zonder eenduidige
+betalingen staan ook in de tabel. De actuele pool is gekoppeld aan het
+actuele beloningsadres. De historische pool staat per betaling.
+
+### Ondersteunde contractprofielen
+
+Standaard is alleen pool **26** op
+`0xfef4d0071e5f0077fe6ef0c4bfc02be13d758b45` bekend voor poolherkenning.
+Voor deze live installatie ontbreken nog een geverifieerde ledenlijst-getter
+en bevestigde bytecodehashes. Zonder die gegevens blijft **Licentie onbekend**
+de live uitkomst. De offline fixtures bewijzen het gedrag van de algoritmen
+met gesimuleerde historische RPC-antwoorden, inclusief de drie door de
+gebruiker opgegeven betalingen. De fixture-getter zit niet in de appconfiguratie.
+
+Met een gecontroleerd profiel ondersteunt de app directe pool- en
+managerimplementaties waarvan de getters alleen afhangen van hun eigen
+contracttoestand. De pool-getter moet zonder argumenten aanroepbaar zijn en
+één ABI-array `uint32[]` teruggeven. Per profiel is één runtimecodeversie
+ondersteund. Proxy's, externe toestand en storage-layouts zonder getter zijn
+niet ondersteund. Voeg alleen onafhankelijk geverifieerde adressen,
+selectors en codehashes toe.
+
+Plaats `pool-profiles.json` naast de EXE of in de projectmap.
+`DENET_POOL_PROFILES` kan ook naar een expliciet absoluut pad verwijzen.
+Het formaat is:
+
+```json
+{
+  "pools": {
+    "0xfef4d0071e5f0077fe6ef0c4bfc02be13d758b45": {
+      "id": "26",
+      "membersSelector": "<geverifieerde vier-byte selector met 0x>",
+      "poolCodeSha256": "<64 hextekens>",
+      "managerCodeSha256": "<64 hextekens>"
+    }
+  }
+}
+```
+
+Hash de **bytes** van `eth_getCode` met SHA-256, dus decodeer eerst de
+hexstring. De app vergelijkt de pool- en managerhashes met de historische
+runtimecode. De standaard RPC is `https://evm.peaq.network`. Gebruik
+`PEAQ_RPC_URL` voor een archief-RPC met traces als de standaard-RPC die
+data niet levert. Een mislukte logscan levert geen nulbedragen. Een scan
+met ontbrekende historische koppelingen toont de bekende cijfers en een
+waarschuwing.
+
+## Starten en testen
+
+Gebruik Node.js 24 of nieuwer, voer `npm start` uit en open
+http://localhost:3000. `npm test` voert de lokale fixtures zonder internet uit.
+De normale app en de tests gebruiken alleen ingebouwde Node.js-modules.
 
 ## Windows-versie
 
 - [Download voor Windows x64](downloads/DeNet-Tracker-Windows-x64.zip)
 - [Download voor Windows ARM64](downloads/DeNet-Tracker-Windows-arm64.zip)
 
-Pak de ZIP voor jouw processor uit en dubbelklik op de EXE. Kies x64 voor de
-meeste Intel- en AMD-pc's. Kies ARM64 voor Windows op ARM. Het dashboard opent
-in je standaardbrowser. Laat het venster van DeNet Tracker open en sluit het
-om de app te stoppen.
+Pak de ZIP uit en dubbelklik op de EXE. Het dashboard opent in je
+standaardbrowser. Laat het appvenster open. De EXE bevat de runtime en heeft
+geen Windows-codehandtekening.
 
-De EXE bevat de runtime en de interface. Node.js hoeft alleen geïnstalleerd te
-zijn als je zelf wilt bouwen. De EXE heeft geen Windows-codehandtekening.
-
-### Windows-versie bouwen
-
-Voer met Node.js 24.22.3 eerst `npm ci` uit en daarna `npm run build:windows`.
-De build controleert de SHA-256-hashes van de officiële Node.js-programma's
-en schrijft beide architecturen naar `dist/`.
+Bouw met Node.js 24.22.3 via `npm ci` en `npm run build:windows`. De build
+controleert de SHA-256-hashes van de officiële Node.js-programma's en schrijft
+beide architecturen naar `dist/`.

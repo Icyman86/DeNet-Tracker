@@ -10,28 +10,35 @@
 <body>
 <aside>
   <a class="brand" href="#overzicht"><b>◈</b> DeNet Tracker</a>
-  <nav aria-label="Navigatie"><a href="#overzicht">◫ &nbsp; Overzicht</a><a href="#pools">◇ &nbsp; Pools</a><a href="#transacties">⇄ &nbsp; Transacties</a><a href="#wallets">▣ &nbsp; Wallets</a></nav>
+  <nav aria-label="Navigatie"><a href="#overzicht">◫ &nbsp; Overzicht</a><a href="#pools">◇ &nbsp; Pools</a><a href="#licenties">▤ &nbsp; Licenties</a><a href="#transacties">⇄ &nbsp; Transacties</a><a href="#wallets">▣ &nbsp; Wallets</a></nav>
   <div class="chain">● &nbsp; peaq mainnet</div>
 </aside>
 <main id="overzicht">
   <header><div><span id="mode" class="badge"></span><h1>TBY-overzicht</h1><p>TBY-ontvangsten op peaq</p></div>
-  <div class="actions"><select id="days" aria-label="Periode"><option value="7">Laatste 7 dagen</option><option value="30">Laatste 30 dagen</option></select><button id="scan" class="primary">↻ &nbsp; Wallets scannen</button></div></header>
+  <div class="actions"><select id="wallet-filter" aria-label="Selecteer wallet"></select><select id="days" aria-label="Periode"><option value="7">Laatste 7 dagen</option><option value="30">Laatste 30 dagen</option></select><button id="scan" class="primary">↻ &nbsp; Wallets scannen</button></div></header>
   <p id="status" role="status"></p>
   <section class="metrics" aria-label="Kerncijfers">
-    <article><i>◈</i><p>Actueel saldo</p><strong id="balance">—</strong><small>Saldo van alle toegevoegde wallets</small></article>
-    <article><i>↓</i><p>Totaal ontvangen</p><strong id="incoming">—</strong><small>Externe TBY-ontvangsten</small></article>
-    <article><i>◇</i><p>Poolopbrengst</p><strong id="rewards">—</strong><small>Uit gekoppelde poolcontracten</small></article>
-    <article><i>↗</i><p>Gemiddeld per dag</p><strong id="average">—</strong><small>Inclusief dagen zonder uitbetaling</small></article>
+    <article><i>◈</i><p>Actueel saldo</p><strong id="balance">—</strong><small>Saldo van de geselecteerde wallets</small></article>
+    <article><i>↓</i><p>Totaal ontvangen</p><strong id="incoming">—</strong><small>Alle inkomende TBY-transfers</small></article>
+    <article><i>◇</i><p>Poolopbrengst</p><strong id="rewards">—</strong><small>Herkende DeNet-poolbetalingen</small></article>
+    <article><i>↗</i><p>Gemiddeld per dag</p><strong id="average">—</strong><small>Alleen volledige UTC-dagen, ook zonder beloning</small></article>
   </section>
   <div class="grid">
     <section class="panel"><div class="head"><div><h2>Opbrengst per dag</h2><p>Pooluitbetalingen in TBY · UTC</p></div></div><div id="chart"></div></section>
-    <section class="panel" id="pools"><div class="head"><div><h2>Pools</h2><p>Opbrengst per gekoppelde pool</p></div><button id="add-pool">＋ Pool</button></div><div id="pool-list"></div></section>
+    <section class="panel" id="pools"><div class="head"><div><h2>Pools</h2><p>Opbrengst voor de geselecteerde wallets</p></div><button id="add-pool">＋ Pool</button></div><div id="pool-list"></div></section>
   </div>
-  <section class="panel stack" id="transacties"><div class="head"><div><h2>Transacties</h2><p>Inkomende ERC-20-transfers</p></div><select id="wallet-filter" aria-label="Filter op wallet"></select></div>
-    <div class="table-wrap"><table><thead><tr><th>Datum (UTC)</th><th>Pool of afzender</th><th>Wallet</th><th>Bedrag</th></tr></thead><tbody id="rows"></tbody></table></div>
+  <section class="panel stack" id="licenties">
+    <div class="head"><div><h2>Licenties</h2><p>Alleen eenduidig gekoppelde bedragen tellen mee per licentie.</p></div></div>
+    <div class="table-wrap"><table><thead><tr><th>Licentie-ID</th><th>Actuele pool</th><th>Historische pools</th><th>Beloningsadres</th><th>Betalingen</th><th>Totaal</th></tr></thead><tbody id="license-rows"></tbody></table></div>
   </section>
-  <section class="panel stack" id="wallets"><div class="head"><div><h2>Wallets en scaninstellingen</h2><p>Instellingen worden in deze browser bewaard.</p></div><button id="add-wallet">＋ Wallet</button></div><div id="wallet-list"></div>
-    <form id="token-form"><label for="contract">TBY-contractadres op peaq</label><div class="actions"><input id="contract" placeholder="0x…" pattern="0[xX][a-fA-F0-9]{40}" required><button>Opslaan</button></div></form><button id="demo">Toon demodata</button>
+  <section class="panel stack" id="transacties">
+    <div class="head"><div><h2>Transacties</h2><p>Inkomende TBY-transfers van de geselecteerde wallets</p></div></div>
+    <div class="table-wrap"><table><thead><tr><th>Datum/tijd (UTC)</th><th>Pool of afzender</th><th>Beloningsadres</th><th>Licentie</th><th>Status</th><th>Logindex</th><th>Transactie</th><th>Bedrag</th></tr></thead><tbody id="rows"></tbody></table></div>
+  </section>
+  <section class="panel stack" id="wallets">
+    <div class="head"><div><h2>Wallets en scaninstellingen</h2><p>Opbrengst en gemiddelde hebben betrekking op de gekozen periode.</p></div><button id="add-wallet">＋ Wallet</button></div>
+    <div class="table-wrap"><table><thead><tr><th>Wallet</th><th>Saldo</th><th>Ontvangen</th><th>Herkende beloning</th><th>Overig / niet herkend</th><th>Beloning per dag</th><th>Beheer</th></tr></thead><tbody id="wallet-list"></tbody></table></div>
+    <p class="empty">TBY-contract <code>0xFA99C5A41EB33521CBa06d5De0F9Fd93837E5C99</code></p><button id="demo">Toon demodata</button>
   </section>
 </main>
 <dialog id="editor"><form id="editor-form"><h2 id="editor-title"></h2><label for="label">Naam</label><input id="label" maxlength="50" required><label for="entity-address">Adres</label><input id="entity-address" placeholder="0x…" pattern="0[xX][a-fA-F0-9]{40}" required><p id="editor-error" role="alert"></p><div class="actions"><button type="button" id="cancel">Annuleren</button><button class="primary">Toevoegen</button></div></form></dialog>

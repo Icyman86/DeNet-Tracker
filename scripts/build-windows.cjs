@@ -4,6 +4,7 @@ const {mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync} = require('n
 const {tmpdir} = require('node:os');
 const {join, resolve} = require('node:path');
 const {inject} = require('postject');
+const {buildSync} = require('esbuild');
 
 const nodeVersion = '24.22.3';
 const checksums = {
@@ -40,9 +41,12 @@ async function build() {
   try {
     const blob = join(temp, 'app.blob');
     const config = join(temp, 'sea.json');
+    const main = join(temp, 'server.cjs');
+    buildSync({entryPoints: [join(root, 'server.cjs')], outfile: main,
+      bundle: true, platform: 'node', format: 'cjs', target: 'node24'});
     const assets = Object.fromEntries(['index.html', 'style.css', 'app.js'].map(file => [file, join(root, 'public', file)]));
     writeFileSync(config, JSON.stringify({
-      main: join(root, 'server.cjs'), output: blob, assets,
+      main, output: blob, assets,
       disableExperimentalSEAWarning: true, useSnapshot: false, useCodeCache: false
     }));
     execFileSync(process.execPath, ['--experimental-sea-config', config], {stdio: 'inherit'});

@@ -3,6 +3,10 @@ const {createHash} = require('node:crypto');
 const chainId = 3338;
 const tby = '0xfa99c5a41eb33521cba06d5de0f9fd93837e5c99';
 const pool26 = '0xfef4d0071e5f0077fe6ef0c4bfc02be13d758b45';
+const pool26Implementation = '0xeccc025b10e11ebb8f6147faa780581aad981610';
+const implementationSlot = '0x360894a13ba1a3210667c828492db98dca3e2076cc3735a920a3ca505d382bbc';
+const minimalProxy = /^0x363d3d373d3d3d363d73([0-9a-f]{40})5af43d82803e903d91602b57fd5bf3$/i;
+const runtimeCode = /^0x(?:[0-9a-f]{2})+$/i;
 const manager = '0x591e97ec28476762bc376000258715682a14ff04';
 const referenceSnapshot = '0x3588e423586ee89cae414a05731554a56222a5f95e5142e442986d04b7025ab7';
 const transfer = '0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef';
@@ -31,6 +35,16 @@ function decodeMembers(data) {
   return ids.sort((a, b) => Number(a) - Number(b));
 }
 
+function decodeStorageMembers(words, metadata) {
+  const count = Number((uint(metadata) >> 72n) & 0xffn);
+  if (count > 32) throw new Error('Meer actieve licenties dan posities in de poolopslag.');
+  const packed = words.map(value => uint(value));
+  const ids = Array.from({length: count}, (_, index) =>
+    ((packed[Math.floor(index / 8)] >> BigInt(32 * (index % 8))) & 0xffffffffn).toString());
+  if (new Set(ids).size !== count) throw new Error('Dubbele actieve licenties in de poolopslag.');
+  return ids.sort((a, b) => Number(a) - Number(b));
+}
+
 function decodeSnapshot(transaction, receipt) {
   const target = transaction?.to?.toLowerCase();
   if (target !== pool26 || receipt?.status !== '0x1' ||
@@ -45,19 +59,26 @@ function decodeSnapshot(transaction, receipt) {
 }
 
 function verifiedProfiles(config = {}) {
-  const profiles = new Map([[pool26, {id: '26'}]]);
+  const profiles = new Map([[pool26, {id: '26', implementation: pool26Implementation}]]);
   for (const [address, profile] of Object.entries(config.pools ?? {})) {
     const pool = address.toLowerCase();
     const id = String(profile.id);
-    if (!isAddress.test(pool) || !/^(?:0|[1-9][0-9]*)$/.test(id) || (pool === pool26 && id !== '26') ||
-        !/^0x[0-9a-f]{8}$/i.test(profile.membersSelector) ||
-        !/^[0-9a-f]{64}$/i.test(profile.poolCodeSha256) ||
-        !/^[0-9a-f]{64}$/i.test(profile.managerCodeSha256)) throw new Error('Ongeldig geverifieerd poolprofiel.');
-    profiles.set(pool, {
-      id, membersSelector: profile.membersSelector.toLowerCase(),
-      poolCodeSha256: profile.poolCodeSha256.toLowerCase(),
-      managerCodeSha256: profile.managerCodeSha256.toLowerCase()
-    });
+    if (!isAddress.test(pool) || !/^(?:0|[1-9][0-9]*)$/.test(id)) {
+      throw new Error('Ongeldig geverifieerd poolprofiel.');
+    }
+    const pins = {};
+    for (const field of ['poolCodeSha256', 'managerCodeSha256']) {
+      if (pool === pool26 && profile[field] === undefined) continue;
+      if (!/^[0-9a-f]{64}$/i.test(profile[field])) throw new Error('Ongeldige bytecodehash in poolprofiel.');
+      pins[field] = profile[field].toLowerCase();
+    }
+    if (pool === pool26 && id === '26') {
+      profiles.set(pool, {id, implementation: pool26Implementation, ...pins});
+    } else if (pool !== pool26 && /^0x[0-9a-f]{8}$/i.test(profile.membersSelector)) {
+      profiles.set(pool, {id, membersSelector: profile.membersSelector.toLowerCase(), ...pins});
+    } else {
+      throw new Error('Ongeldig geverifieerd poolprofiel.');
+    }
   }
   return profiles;
 }
@@ -187,7 +208,7 @@ async function scan(rpc, wallets, days, {now = Date.now(), profiles = verifiedPr
     const key = pool + ':' + tag;
     if (!poolStates.has(key)) poolStates.set(key, (async () => {
       const code = await cached('eth_getCode', [pool, tag]);
-      if (!/^0x(?:[0-9a-f]{2})+$/i.test(code)) throw new Error('Geen poolcode op dit blok.');
+      if (!runtimeCode.test(code)) throw new Error('Geen poolcode op dit blok.');
       const profile = profiles.get(pool);
       if (profile.poolCodeSha256 && sha256(code) !== profile.poolCodeSha256) throw new Error('Onbekende poolimplementatie.');
       const id = uint(await call(pool, '0xe0d7d0e9', tag)).toString();
@@ -202,13 +223,28 @@ async function scan(rpc, wallets, days, {now = Date.now(), profiles = verifiedPr
     const key = pool + ':' + tag;
     if (!rosters.has(key)) rosters.set(key, (async () => {
       const profile = profiles.get(pool);
-      if (!profile.membersSelector) throw new Error('Geen geverifieerde ledenlijst-getter.');
-      await poolState(pool, tag);
+      const {code} = await poolState(pool, tag);
       const managerCode = await cached('eth_getCode', [manager, tag]);
-      if (!/^0x(?:[0-9a-f]{2})+$/i.test(managerCode) || sha256(managerCode) !== profile.managerCodeSha256) {
+      if (!runtimeCode.test(managerCode) ||
+          (profile.managerCodeSha256 && sha256(managerCode) !== profile.managerCodeSha256)) {
         throw new Error('Onbekende managerimplementatie.');
       }
-      return decodeMembers(await call(pool, profile.membersSelector, tag));
+      if (!profile.implementation) {
+        return {ids: decodeMembers(await call(pool, profile.membersSelector, tag)), managerCode};
+      }
+
+      const storage = slot => cached('eth_getStorageAt', [pool, slot, tag]);
+      const minimalTarget = minimalProxy.exec(code)?.[1];
+      let target = minimalTarget ? '0x' + minimalTarget.toLowerCase() : null;
+      if (!target && code.toLowerCase().includes(implementationSlot.slice(2))) {
+        const slot = await storage(implementationSlot);
+        if (/^0x0{24}[0-9a-f]{40}$/i.test(slot)) target = '0x' + slot.slice(-40).toLowerCase();
+      }
+      if (target !== profile.implementation) throw new Error('Onbekende poolimplementatie of storage-layout.');
+      const implementationCode = await cached('eth_getCode', [target, tag]);
+      if (!runtimeCode.test(implementationCode)) throw new Error('Implementatiecode ontbreekt op dit blok.');
+      const [metadata, ...words] = await Promise.all(['0x8', '0x1', '0x2', '0x3', '0x4'].map(storage));
+      return {ids: decodeStorageMembers(words, metadata), managerCode, implementationCode};
     })());
     return rosters.get(key);
   }
@@ -258,12 +294,8 @@ async function scan(rpc, wallets, days, {now = Date.now(), profiles = verifiedPr
   }
 
   for (const pool of profiles.keys()) {
-    if (!profiles.get(pool).membersSelector) {
-      warnings.add('Geen geverifieerde ledenlijst-getter voor pool ' + profiles.get(pool).id + '. Licentiekoppeling is onvolledig.');
-      continue;
-    }
     try {
-      const ids = await roster(pool, latest.number);
+      const {ids} = await roster(pool, latest.number);
       const {id: currentPool} = await poolState(pool, latest.number);
       for (const wallet of wallets) {
         for (const id of await matches(ids, wallet, latest.number)) remember(id, wallet, currentPool);
@@ -300,17 +332,18 @@ async function scan(rpc, wallets, days, {now = Date.now(), profiles = verifiedPr
     try {
       const current = await poolState(row.from, row.block);
       row.poolId = current.id;
-      if (!profiles.get(row.from).membersSelector) continue;
       const previousBlock = hex(BigInt(row.block) - 1n);
       const previous = await poolState(row.from, previousBlock);
       const before = await roster(row.from, previousBlock);
       const after = await roster(row.from, row.block);
-      if (previous.code !== current.code || previous.id !== current.id || before.join(',') !== after.join(',')) {
+      if (previous.code !== current.code || previous.id !== current.id ||
+          before.managerCode !== after.managerCode || before.implementationCode !== after.implementationCode ||
+          before.ids.join(',') !== after.ids.join(',')) {
         row.reason = 'Pooltoestand gewijzigd in het uitbetalingsblok.';
         continue;
       }
-      const candidates = await matches(after, row.wallet, row.block);
-      const earlier = await matches(before, row.wallet, previousBlock);
+      const candidates = await matches(after.ids, row.wallet, row.block);
+      const earlier = await matches(before.ids, row.wallet, previousBlock);
       if (candidates.join(',') !== earlier.join(',') || (candidates.length && !await stableBlock(row.block, row.from, row.hash))) {
         row.reason = 'Begunstigde of pooltoestand binnen het blok onzeker.';
         warnings.add('Niet alle koppelingen konden binnen het uitbetalingsblok worden geverifieerd.');
@@ -319,8 +352,9 @@ async function scan(rpc, wallets, days, {now = Date.now(), profiles = verifiedPr
       row.licenseIds = candidates;
       row.status = candidates.length === 1 ? 'assigned' : candidates.length > 1 ? 'shared' : 'unknown';
       for (const id of candidates) remember(id, row.wallet);
-    } catch {
-      row.reason = 'Historische RPC-data, trace of ondersteunde contracttoestand ontbreekt.';
+    } catch (error) {
+      row.reason = /storage-layout/.test(error.message) ? error.message :
+        'Historische RPC-data, trace of ondersteunde contracttoestand ontbreekt.';
       warnings.add('Historische pool- of licentiegegevens zijn onvolledig.');
     }
   }

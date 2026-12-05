@@ -57,34 +57,40 @@ actuele beloningsadres. De historische pool staat per betaling.
 
 ### Ondersteunde contractprofielen
 
-Standaard is alleen pool **26** op
-`0xfef4d0071e5f0077fe6ef0c4bfc02be13d758b45` bekend voor poolherkenning.
-Voor deze live installatie ontbreken nog een geverifieerde ledenlijst-getter
-en bevestigde bytecodehashes. Zonder die gegevens blijft **Licentie onbekend**
-de live uitkomst. De offline fixtures bewijzen het gedrag van de algoritmen
-met gesimuleerde historische RPC-antwoorden, inclusief de drie door de
-gebruiker opgegeven betalingen. De fixture-getter zit niet in de appconfiguratie.
+Pool **26** heeft ingebouwde ondersteuning op
+`0xfef4d0071e5f0077fe6ef0c4bfc02be13d758b45` voor de opgegeven
+implementatie `0xeccc025b10e11ebb8f6147faa780581aad981610`. De scanner
+controleert per blok het implementatieadres via een standaard EIP-1167
+minimal proxy of het EIP-1967-implementatieslot bij een proxy die dat slot
+in zijn runtimecode bevat. Bij een afwijkende implementatie, onbekende
+proxyvariant of ontbrekende code blijft de licentie onbekend.
 
-Met een gecontroleerd profiel ondersteunt de app directe pool- en
-managerimplementaties waarvan de getters alleen afhangen van hun eigen
-contracttoestand. De pool-getter moet zonder argumenten aanroepbaar zijn en
-één ABI-array `uint32[]` teruggeven. Per profiel is één runtimecodeversie
-ondersteund. Proxy's, externe toestand en storage-layouts zonder getter zijn
-niet ondersteund. Voeg alleen onafhankelijk geverifieerde adressen,
-selectors en codehashes toe.
+De historische `eth_getStorageAt`-aanroepen gaan naar het **pooladres**.
+Slots 1 t/m 4 bevatten elk acht `uint32`-posities, gelezen vanaf de minst
+significante bits. Het aantal actieve posities is `(slot8 >> 72) & 0xff`.
+De scanner gebruikt alleen de eerste posities tot dit aantal en verwerpt
+een telling boven 32 of dubbele actieve IDs. De fixture voor blok
+`0xc101d3` bevat gesimuleerde opslagwoorden op basis van de opgegeven feiten:
+28 actieve licenties, waaronder 2135. Deze woorden zijn geen live RPC-export.
 
-Plaats `pool-profiles.json` naast de EXE of in de projectmap.
+Voor andere, onafhankelijk geverifieerde pools ondersteunt de app directe
+pool- en managerimplementaties waarvan de getters alleen afhangen van hun
+eigen contracttoestand. De pool-getter moet zonder argumenten aanroepbaar
+zijn en één ABI-array `uint32[]` teruggeven. Per profiel is één
+runtimecodeversie ondersteund. Andere proxy- en storage-layouts zijn niet
+ondersteund.
+
+Plaats een optioneel `pool-profiles.json` naast de EXE of in de projectmap.
 `DENET_POOL_PROFILES` kan ook naar een expliciet absoluut pad verwijzen.
-Het formaat is:
+Voor pool 26 zijn bytecodehashes optionele extra controles. Een
+`membersSelector` wordt voor pool 26 genegeerd. Voor andere bekende pools
+zijn de geverifieerde selector en beide hashes verplicht.
 
 ```json
 {
   "pools": {
     "0xfef4d0071e5f0077fe6ef0c4bfc02be13d758b45": {
-      "id": "26",
-      "membersSelector": "<geverifieerde vier-byte selector met 0x>",
-      "poolCodeSha256": "<64 hextekens>",
-      "managerCodeSha256": "<64 hextekens>"
+      "id": "26"
     }
   }
 }

@@ -3,6 +3,9 @@ const {test} = require('node:test');
 const {createHash} = require('node:crypto');
 const {scan, verifiedProfiles, decodeSnapshot} = require('../tracker.cjs');
 const f = require('./fixtures/pool26.json');
+const storageFixture = require('./fixtures/pool26-storage.json');
+const slot1967 = '0x360894a13ba1a3210667c828492db98dca3e2076cc3735a920a3ca505d382bbc';
+const clone = implementation => '0x363d3d373d3d3d363d73' + implementation.slice(2) + '5af43d82803e903d91602b57fd5bf3';
 
 const tby = '0xfa99c5a41eb33521cba06d5de0f9fd93837e5c99';
 const manager = '0x591e97ec28476762bc376000258715682a14ff04';
@@ -19,8 +22,9 @@ const hex = n => '0x' + n.toString(16);
 const word = n => BigInt(n).toString(16).padStart(64, '0');
 const hash = n => '0x' + word(n);
 const roster = [f.license, ...Array.from({length: 27}, (_, i) => String(2200 + i))];
-const profiles = verifiedProfiles({pools: Object.fromEntries([[f.pool, f.poolId], [nextPool, '27']].map(([pool, id]) =>
-  [pool, {id, membersSelector: getter, poolCodeSha256: codeHash, managerCodeSha256: codeHash}]))});
+const profiles = verifiedProfiles({pools: {
+  [nextPool]: {id: '27', membersSelector: getter, poolCodeSha256: codeHash, managerCodeSha256: codeHash}
+}});
 const snapshot = {
   hash: f.snapshot, to: f.pool, blockNumber: '0x15',
   input: '0x8929ed2f' + word(f.license) + word(f.secondSnapshotWord) + word(123)
@@ -39,16 +43,17 @@ const secondInBatch = log({...f.payments[2], index: '0x94', raw: '1'}, 24);
 
 function mock({logs = incoming, members = (pool) => pool === f.pool ? roster : [],
   address = id => id === f.license ? f.wallet : otherWallet, trace = () => ({pre: {}, post: {}}),
-  execution = () => ({structLogs: [{op: 'STOP', depth: 1}]}), codeAt = () => code, failLogs = false, snapshotReceipt = receipt} = {}) {
+  execution = () => ({structLogs: [{op: 'STOP', depth: 1}]}), codeAt = address => address === f.pool ? clone(storageFixture.implementation) : code,
+  head = 30, storageAt, failLogs = false, snapshotReceipt = receipt} = {}) {
   const calls = new Map();
   const rpc = async (method, params = []) => {
     const key = JSON.stringify([method, params]);
     calls.set(key, (calls.get(key) ?? 0) + 1);
-    const heightOf = tag => tag === 'latest' ? 30 : Number(tag);
+    const heightOf = tag => tag === 'latest' ? head : Number(tag);
     if (method === 'eth_chainId') return '0xd0a';
     if (method === 'eth_getBlockByNumber') {
       const height = heightOf(params[0]);
-      const timestamp = Math.floor((now - (30 - height) * (hour / 2)) / 1000);
+      const timestamp = Math.floor((now - Math.min(head - height, 400000) * (hour / 2)) / 1000);
       return {number: hex(height), hash: hash(height), timestamp: hex(timestamp), transactions: [hash(1000 + height)]};
     }
     if (method === 'eth_getLogs') {
@@ -56,6 +61,16 @@ function mock({logs = incoming, members = (pool) => pool === f.pool ? roster : [
       return logs;
     }
     if (method === 'eth_getCode') return codeAt(...params);
+    if (method === 'eth_getStorageAt') {
+      const [pool, slot, block] = params;
+      assert.equal(pool, f.pool);
+      if (storageAt) return storageAt(slot, block);
+      const ids = members(pool, heightOf(block));
+      if (slot === '0x8') return hash(BigInt(ids.length) << 72n);
+      assert.ok(['0x1', '0x2', '0x3', '0x4'].includes(slot));
+      const first = (Number(slot) - 1) * 8;
+      return hash(ids.slice(first, first + 8).reduce((packed, id, index) => packed | (BigInt(id) << BigInt(32 * index)), 0n));
+    }
     if (method === 'eth_getTransactionByHash') {
       if (params[0] === snapshot.hash) return snapshot;
       const payment = logs.find(log => log.transactionHash === params[0]);
@@ -165,10 +180,48 @@ test('historische RPC-data, trace of bekende implementatie ontbreekt', async () 
   await assert.rejects(run(mock({failLogs: true}).rpc), /TBY-logscan onvolledig/);
 });
 
-test('standaardprofiel toont pool en bekend snapshot zonder een licentietoewijzing te fabriceren', async () => {
-  const result = await run(mock().rpc, [f.wallet], verifiedProfiles());
+test('pool 26 op 0xc101d3 leest 28 actieve licenties inclusief 2135 uit proxyopslag', async () => {
+  const logged = log(f.payments[0], Number(storageFixture.block));
+  const {rpc, calls} = mock({
+    head: Number(storageFixture.block), logs: [logged], address: () => f.wallet,
+    storageAt: slot => storageFixture.storage[slot]
+  });
+  const result = await run(rpc, [f.wallet], verifiedProfiles());
+  assert.equal(result.rows[0].status, 'shared');
+  assert.deepEqual(result.rows[0].licenseIds, storageFixture.activeLicenses);
+  assert.equal(result.licenses.length, 28);
+  assert.ok(result.rows[0].licenseIds.includes('2135'));
+  for (const slot of Object.keys(storageFixture.storage)) {
+    assert.equal(calls.get(JSON.stringify(['eth_getStorageAt', [f.pool, slot, storageFixture.block]])), 1);
+  }
+  assert.ok(![...calls.keys()].some(call => call.includes(getter)));
+});
+
+test('EIP-1967 controleert de implementatie per blok en weigert een gewijzigde layout', async () => {
+  const proxy = '0x7f' + slot1967.slice(2) + '545af4';
+  const {rpc, calls} = mock({
+    codeAt: address => address === f.pool ? proxy : code,
+    storageAt: (slot, block) => slot === slot1967
+      ? hash(Number(block) === 23 ? otherWallet : storageFixture.implementation)
+      : storageFixture.storage[slot]
+  });
+  const result = await run(rpc, [f.wallet], verifiedProfiles());
+  assert.deepEqual(result.rows.map(row => row.status), ['assigned', 'unknown', 'unknown']);
+  assert.ok(!calls.has(JSON.stringify(['eth_getStorageAt', [f.pool, '0x8', '0x17']])));
+});
+
+test('onbekende layout behoudt de pool maar doet geen ledenreads', async () => {
+  const {rpc, calls} = mock({codeAt: address => address === f.pool ? clone(otherWallet) : code});
+  const result = await run(rpc, [f.wallet], verifiedProfiles());
   assert.ok(result.rows.every(row => row.poolId === '26' && row.status === 'unknown'));
+  assert.ok(![...calls.keys()].some(call => call.includes('eth_getStorageAt')));
   assert.deepEqual(result.licenses, [{id: '2135', wallet: f.wallet, currentPool: null, snapshotPool: '26'}]);
+});
+
+test('storage-layout verwerpt een actieve telling die groter is dan 32', async () => {
+  const {rpc} = mock({storageAt: slot => slot === '0x8' ? hash(33n << 72n) : storageFixture.storage[slot]});
+  const result = await run(rpc, [f.wallet], verifiedProfiles());
+  assert.ok(result.rows.every(row => row.status === 'unknown'));
 });
 
 test('enkel geslaagd snapshot naar bekend contract levert licentie-ID op', () => {

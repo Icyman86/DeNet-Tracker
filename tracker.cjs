@@ -187,7 +187,7 @@ async function scan(rpc, wallets, days, {now = Date.now(), profiles = verifiedPr
       }
       from = to + 1n;
     } catch (error) {
-      if ((!error.retryable && !/limit|range|too many|response size/i.test(error.message)) || to - from + 1n <= 125n) {
+      if ((!error.retryable && !/limit|range|too many|response size|query timeout/i.test(error.message)) || to - from + 1n <= 125n) {
         throw new Error('TBY-logscan onvolledig. ' + error.message);
       }
       const smaller = (to - from + 1n) / 2n;

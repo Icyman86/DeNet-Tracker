@@ -11,8 +11,14 @@ try { settings = JSON.parse(localStorage.getItem('denet-settings')) || defaults;
 let demo = false;
 let result;
 let stale = false;
-let savedScan;
-try { savedScan = JSON.parse(localStorage.getItem('denet-last-scan-v1')); } catch {}
+const scanCache = 'denet-scans-v2';
+const savedScans = new Map();
+try {
+  const previous = JSON.parse(localStorage.getItem('denet-last-scan-v1'));
+  if (previous?.key && previous.data) savedScans.set(previous.key, previous.data);
+  const recent = JSON.parse(localStorage.getItem(scanCache)) ?? [];
+  for (const [key, data] of recent) savedScans.set(key, data);
+} catch {}
 let pending;
 let editType;
 const save = () => localStorage.setItem('denet-settings', JSON.stringify(settings));
@@ -118,7 +124,8 @@ function render() {
     ? '—' : formatUnits(amount, data.decimals, divisor) + ' TBY';
   const average = payments => units(rawSum(payments.filter(row => row.kind === 'pool' && row.date < data?.averageUntil)), elapsedDays);
   const balances = data?.balances.filter(inScope);
-  $('mode').textContent = demo ? 'Demodata' : stale ? 'Laatste bekende scan' : 'Live · peaq';
+  $('mode').textContent = demo ? 'Demodata' : stale ? 'Laatste bekende scan' :
+    data?.warnings.length ? 'Onvolledige scan' : data ? 'Live · peaq' : 'peaq';
   $('balance').textContent = balances?.length && balances.every(entry => entry.raw !== null) ? units(rawSum(balances)) : '—';
   $('incoming').textContent = units(rawSum(rows));
   $('rewards').textContent = units(rawSum(rewarded));
@@ -237,15 +244,23 @@ async function showInput(row, data) {
   }
 }
 const scanKey = () => JSON.stringify([days(), settings.wallets.map(wallet => wallet.address).sort()]);
+function rememberScan(data) {
+  const key = scanKey();
+  savedScans.delete(key);
+  savedScans.set(key, data);
+  if (savedScans.size > 8) savedScans.delete(savedScans.keys().next().value);
+  try { localStorage.setItem(scanCache, JSON.stringify([...savedScans])); } catch {}
+}
+const scanLabel = data => data.warnings.length ? 'laatste onvolledige scan' : 'laatst geslaagde scan';
 const scanTime = data => timeFormat.format(new Date(data.scannedAt)) + ' UTC';
 function reset() {
   pending?.abort();
   pending = undefined;
-  result = !demo && savedScan?.key === scanKey() ? savedScan.data : undefined;
+  result = demo ? undefined : savedScans.get(scanKey());
   stale = Boolean(result);
   $('scan').disabled = false;
   $('status').textContent = demo ? 'Voorbeeldgegevens · bedragen en poolnamen zijn fictief.' :
-    result ? 'Laatst geslaagde scan: ' + scanTime(result) + '.' : 'Klaar voor een scan.';
+    result ? 'Zichtbaar: ' + scanLabel(result) + ' van ' + scanTime(result) + '.' : 'Klaar voor een scan.';
   render();
 }
 function edit(type) {
@@ -298,17 +313,19 @@ $('scan').onclick = async () => {
     const data = await response.json();
     if (pending !== controller) return;
     if (!response.ok) throw new Error(data.error);
+    if (data.warnings.length && result && !result.warnings.length) {
+      throw new Error('Nieuwe scan onvolledig. ' + data.warnings.join(' '));
+    }
     result = data;
     stale = false;
-    savedScan = {key: scanKey(), data};
-    try { localStorage.setItem('denet-last-scan-v1', JSON.stringify(savedScan)); } catch {}
+    rememberScan(data);
     $('status').textContent = 'Scan voltooid tot en met blok ' + Number(data.through).toLocaleString('nl-NL') + ' via ' + data.provider + ' op ' + scanTime(data) +
       '. Gemiddelde over volledige UTC-dagen. ' +
       (data.warnings.length ? 'Onvolledig: ' + data.warnings.join(' ') : '');
   } catch (error) {
     if (pending === controller) {
       $('status').textContent = 'Scan mislukt. ' + error.message +
-        (result ? ' Zichtbaar: laatst geslaagde scan van ' + scanTime(result) + '.' : '');
+        (result ? ' Zichtbaar: ' + scanLabel(result) + ' van ' + scanTime(result) + '.' : '');
     }
   } finally {
     if (pending === controller) {

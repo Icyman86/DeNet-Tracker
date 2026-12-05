@@ -101,14 +101,16 @@ hexstring. De app vergelijkt de pool- en managerhashes met de historische
 runtimecode. De tracker probeert standaard eerst
 `https://peaq.api.onfinality.io/public` en daarna `https://evm.peaq.network`.
 Stel zo nodig `PEAQ_RPC_URL` en `PEAQ_RPC_FALLBACK_URL` in voor archief-RPC's
-met trace-ondersteuning. Tijdelijke RPC-fouten krijgen één retry per
+met trace-ondersteuning. Ingestelde endpoints krijgen voorrang, gevolgd
+door de standaardendpoints. Tijdelijke RPC-fouten krijgen één retry per
 request. Bij een aanhoudende fout op `eth_getLogs` verkleint de tracker
 het blokbereik van maximaal 2.000 naar minimaal 125 blokken. Per scan
 lopen maximaal drie RPC-verzoeken tegelijk. Een overstap naar de fallback
 start een nieuwe scan en mengt geen data van verschillende providers.
 Bij een mislukte scan blijft de laatste geslaagde scan voor dezelfde
-wallets en periode zichtbaar, met tijdstempel. De browser bewaart één
-scan lokaal, zolang daarvoor opslagruimte beschikbaar is.
+wallets en periode zichtbaar, met tijdstempel. De browser onthoudt maximaal
+acht selecties lokaal, zolang daarvoor opslagruimte beschikbaar is.
+Een scan met waarschuwingen vervangt geen eerder volledig resultaat.
 
 Via **Input** staan het TBY-contract, de ruwe waarde, logindex en
 decimalen bij de betaling. Met `DENET_DIAGNOSTICS=1` logt de app deze

@@ -12,8 +12,10 @@ const port = Number(process.env.PORT || 3000);
 
 const rpcUrls = [
   process.env.PEAQ_RPC_URL || 'https://peaq.api.onfinality.io/public',
-  process.env.PEAQ_RPC_FALLBACK_URL || 'https://evm.peaq.network'
-];
+  process.env.PEAQ_RPC_FALLBACK_URL,
+  'https://peaq.api.onfinality.io/public',
+  'https://evm.peaq.network'
+].filter(Boolean);
 const address = /^0x[0-9a-f]{40}$/i;
 const profilePath = process.env.DENET_POOL_PROFILES || join(packaged ? dirname(process.execPath) : __dirname, 'pool-profiles.json');
 const files = {'/': ['index.html', 'text/html'], '/style.css': ['style.css', 'text/css'], '/app.js': ['app.js', 'text/javascript'], '/units.js': ['units.js', 'text/javascript']};

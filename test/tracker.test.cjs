@@ -44,7 +44,7 @@ const secondInBatch = log({...f.payments[2], index: '0x94', raw: '1'}, 24);
 function mock({logs = incoming, members = (pool) => pool === f.pool ? roster : [],
   address = id => id === f.license ? f.wallet : otherWallet, trace = () => ({pre: {}, post: {}}),
   execution = () => ({structLogs: [{op: 'STOP', depth: 1}]}), codeAt = address => address === f.pool ? clone(storageFixture.implementation) : code,
-  head = 30, storageAt, logPageLimit, failLogs = false, snapshotReceipt = receipt} = {}) {
+  head = 30, storageAt, logPageLimit, logPageError, failLogs = false, snapshotReceipt = receipt} = {}) {
   const calls = new Map();
   const rpc = async (method, params = []) => {
     const key = JSON.stringify([method, params]);
@@ -60,7 +60,7 @@ function mock({logs = incoming, members = (pool) => pool === f.pool ? roster : [
       if (failLogs) throw new Error('RPC timeout');
       const {fromBlock, toBlock} = params[0];
       if (logPageLimit && Number(toBlock) - Number(fromBlock) + 1 > logPageLimit) {
-        throw Object.assign(new Error('HTTP 503'), {retryable: true});
+        throw logPageError;
       }
       return logs.filter(log => Number(log.blockNumber) >= Number(fromBlock) && Number(log.blockNumber) <= Number(toBlock));
     }
@@ -234,10 +234,15 @@ test('enkel geslaagd snapshot naar bekend contract levert licentie-ID op', () =>
   assert.equal(decodeSnapshot({...snapshot, to: regularSender}, receipt), null);
 });
 
-test('blijvende 503 verkleint logbereiken zonder betalingen over te slaan', async () => {
-  const logs = [log(f.payments[0], 250), log(f.payments[1], 300)];
-  const {rpc, calls} = mock({head: 300, logs, logPageLimit: 125});
-  const result = await run(rpc);
-  assert.deepEqual(result.rows.map(row => row.hash), f.payments.slice(0, 2).map(payment => payment.hash));
-  assert.ok([...calls.keys()].filter(call => call.includes('eth_getLogs')).length >= 3);
-});
+for (const logPageError of [
+  Object.assign(new Error('HTTP 503'), {retryable: true}),
+  new Error('query timeout of 10 seconds exceeded')
+]) {
+  test(logPageError.message + ' verkleint logbereiken zonder betalingen over te slaan', async () => {
+    const logs = [log(f.payments[0], 250), log(f.payments[1], 300)];
+    const {rpc, calls} = mock({head: 300, logs, logPageLimit: 125, logPageError});
+    const result = await run(rpc);
+    assert.deepEqual(result.rows.map(row => row.hash), f.payments.slice(0, 2).map(payment => payment.hash));
+    assert.ok([...calls.keys()].filter(call => call.includes('eth_getLogs')).length >= 3);
+  });
+}

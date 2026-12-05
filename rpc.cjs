@@ -35,7 +35,14 @@ function createRpc(url, {fetcher = fetch, wait = delay, signal} = {}) {
       if ([408, 429, 500, 502, 503, 504].includes(response.status)) throw temporary(message);
       throw new Error(message);
     }
-    const data = await response.json();
+    let data;
+    try {
+      data = await response.json();
+    } catch (error) {
+      signal?.throwIfAborted();
+      if (timeout.aborted || error instanceof TypeError) throw temporary('Het peaq-RPC-antwoord werd afgebroken.');
+      throw new Error('De peaq-RPC gaf ongeldige JSON terug.');
+    }
     if (data.error) {
       const detail = typeof data.error.message === 'string' ? data.error.message.slice(0, 160) : '';
       const message = 'peaq-RPC weigerde het verzoek (' + data.error.code + '). ' + detail;
@@ -67,14 +74,22 @@ function createRpc(url, {fetcher = fetch, wait = delay, signal} = {}) {
 }
 
 async function withRpcFallback(urls, operation, options) {
-  let failure;
+  const failures = [];
   for (const url of new Set(urls)) {
     options?.signal?.throwIfAborted();
+    const hostname = new URL(url).hostname;
+    const controller = new AbortController();
+    const signal = options?.signal ? AbortSignal.any([options.signal, controller.signal]) : controller.signal;
     try {
-      return await operation(createRpc(url, options), new URL(url).hostname);
-    } catch (error) { failure = error; }
+      return await operation(createRpc(url, {...options, signal}), hostname);
+    } catch (error) {
+      options?.signal?.throwIfAborted();
+      failures.push(hostname + ': ' + error.message);
+    } finally {
+      controller.abort();
+    }
   }
-  throw failure;
+  throw new Error(failures.join(' · '));
 }
 
 module.exports = {createRpc, withRpcFallback};

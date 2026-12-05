@@ -44,7 +44,7 @@ async function build() {
     const main = join(temp, 'server.cjs');
     buildSync({entryPoints: [join(root, 'server.cjs')], outfile: main,
       bundle: true, platform: 'node', format: 'cjs', target: 'node24'});
-    const assets = Object.fromEntries(['index.html', 'style.css', 'app.js'].map(file => [file, join(root, 'public', file)]));
+    const assets = Object.fromEntries(['index.html', 'style.css', 'app.js', 'units.js'].map(file => [file, join(root, 'public', file)]));
     writeFileSync(config, JSON.stringify({
       main, output: blob, assets,
       disableExperimentalSEAWarning: true, useSnapshot: false, useCodeCache: false

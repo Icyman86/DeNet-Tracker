@@ -172,7 +172,7 @@ async function scan(rpc, wallets, days, {now = Date.now(), profiles = verifiedPr
   }));
   const recipients = wallets.map(wallet => '0x' + encode(wallet));
   const logs = [];
-  let pageSize = 5000n;
+  let pageSize = 2000n;
   for (let from = first; from <= head;) {
     const to = from + pageSize - 1n < head ? from + pageSize - 1n : head;
     try {
@@ -187,10 +187,11 @@ async function scan(rpc, wallets, days, {now = Date.now(), profiles = verifiedPr
       }
       from = to + 1n;
     } catch (error) {
-      if (!/\(-?\d+\)|limit|range/i.test(error.message) || pageSize <= 625n) {
+      if ((!error.retryable && !/limit|range|too many|response size/i.test(error.message)) || to - from + 1n <= 125n) {
         throw new Error('TBY-logscan onvolledig. ' + error.message);
       }
-      pageSize /= 2n;
+      const smaller = (to - from + 1n) / 2n;
+      pageSize = smaller > 125n ? smaller : 125n;
     }
   }
 
@@ -362,7 +363,7 @@ async function scan(rpc, wallets, days, {now = Date.now(), profiles = verifiedPr
   if ((await rpc('eth_getBlockByNumber', [latest.number, false])).hash !== latest.hash) {
     throw new Error('De chain veranderde tijdens de scan. Scan opnieuw.');
   }
-  return {decimals, balances, rows, licenses: [...licenses.values()], warnings: [...warnings], through: latest.number,
+  return {tokenContract: tby, decimals, balances, rows, licenses: [...licenses.values()], warnings: [...warnings], through: latest.number,
     startDate: new Date(start).toISOString(), throughDate: new Date(headTime).toISOString(),
     averageUntil: new Date(Math.min(today, Math.floor(headTime / dayMs) * dayMs)).toISOString()};
 }

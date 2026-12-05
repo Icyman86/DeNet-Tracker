@@ -85,3 +85,4 @@ main {
 .bar.partial{opacity:.55}
 #status{max-width:100ch}
 header .actions{flex-wrap:wrap}
+#transaction-tby{overflow-wrap:anywhere}

@@ -1,3 +1,5 @@
+import {formatUnits} from './units.js';
+
 const $ = id => document.getElementById(id);
 const defaultWallet = '0x476ccb25d890a3bb936c1c6299a4382aaa13b24f';
 const samples = ['Noord', 'West', 'Centraal'].map((name, index) => ({
@@ -8,6 +10,9 @@ let settings = defaults;
 try { settings = JSON.parse(localStorage.getItem('denet-settings')) || defaults; } catch {}
 let demo = false;
 let result;
+let stale = false;
+let savedScan;
+try { savedScan = JSON.parse(localStorage.getItem('denet-last-scan-v1')); } catch {}
 let pending;
 let editType;
 const save = () => localStorage.setItem('denet-settings', JSON.stringify(settings));
@@ -109,18 +114,11 @@ function render() {
     licenseTotals.set(id, license);
   }
   const elapsedDays = data ? (Date.parse(data.averageUntil) - Date.parse(data.startDate)) / 86400000 : 0;
-  const units = (amount, divisor = 1) => {
-    if (!data || amount == null || divisor < 1) return '—';
-    const scale = 10n ** BigInt(data.decimals) * BigInt(divisor);
-    const multiplier = 10n ** 18n;
-    const rounded = (amount * multiplier + scale / 2n) / scale;
-    if (amount > 0n && rounded === 0n) return '< 0,000000000000000001 TBY';
-    const fraction = String(rounded % multiplier).padStart(18, '0').replace(/0+$/, '');
-    return (rounded / multiplier).toLocaleString('nl-NL') + (fraction ? ',' + fraction : '') + ' TBY';
-  };
+  const units = (amount, divisor = 1) => !data || amount == null || divisor < 1
+    ? '—' : formatUnits(amount, data.decimals, divisor) + ' TBY';
   const average = payments => units(rawSum(payments.filter(row => row.kind === 'pool' && row.date < data?.averageUntil)), elapsedDays);
   const balances = data?.balances.filter(inScope);
-  $('mode').textContent = demo ? 'Demodata' : 'Live · peaq';
+  $('mode').textContent = demo ? 'Demodata' : stale ? 'Laatste bekende scan' : 'Live · peaq';
   $('balance').textContent = balances?.length && balances.every(entry => entry.raw !== null) ? units(rawSum(balances)) : '—';
   $('incoming').textContent = units(rawSum(rows));
   $('rewards').textContent = units(rawSum(rewarded));
@@ -199,7 +197,7 @@ function render() {
     const controls = element('span');
     if (row.hash) {
       const input = element('button', 'Input', 'input-button');
-      input.onclick = () => showInput(row.hash);
+      input.onclick = () => showInput(row, data);
       controls.append(link('Subscan ↗', 'https://peaq.subscan.io/tx/' + row.hash), input);
     }
     const source = row.kind === 'pool' ? row.poolId ? 'Pool ' + row.poolId : 'Pool-ID onbekend' : names.get(row.from) ?? short(row.from);
@@ -210,7 +208,10 @@ function render() {
       element('span', '+' + units(BigInt(row.raw)), 'positive')]);
   }
 }
-async function showInput(hash) {
+async function showInput(row, data) {
+  const {hash} = row;
+  $('transaction-tby').textContent = 'TBY-contract ' + data.tokenContract + ' · ruwe waarde ' +
+    row.raw + ' · decimalen ' + data.decimals + ' · logindex ' + row.logIndex;
   const dialog = $('transaction');
   dialog.dataset.hash = hash;
   const pools = $('transaction-pools');
@@ -235,12 +236,16 @@ async function showInput(hash) {
     if (dialog.dataset.hash === hash) $('transaction-input').textContent = error.message;
   }
 }
+const scanKey = () => JSON.stringify([days(), settings.wallets.map(wallet => wallet.address).sort()]);
+const scanTime = data => timeFormat.format(new Date(data.scannedAt)) + ' UTC';
 function reset() {
   pending?.abort();
   pending = undefined;
-  result = undefined;
+  result = !demo && savedScan?.key === scanKey() ? savedScan.data : undefined;
+  stale = Boolean(result);
   $('scan').disabled = false;
-  $('status').textContent = demo ? 'Voorbeeldgegevens · bedragen en poolnamen zijn fictief.' : 'Klaar voor een scan.';
+  $('status').textContent = demo ? 'Voorbeeldgegevens · bedragen en poolnamen zijn fictief.' :
+    result ? 'Laatst geslaagde scan: ' + scanTime(result) + '.' : 'Klaar voor een scan.';
   render();
 }
 function edit(type) {
@@ -286,17 +291,25 @@ $('scan').onclick = async () => {
   const query = new URLSearchParams({days: days()});
   settings.wallets.forEach(wallet => query.append('wallet', wallet.address));
   $('scan').disabled = true;
-  $('status').textContent = 'Wallets scannen op peaq…';
+  $('status').textContent = 'Wallets scannen op peaq…' +
+    (result ? ' Zichtbaar: scan van ' + scanTime(result) + '.' : '');
   try {
     const response = await fetch('/api/scan?' + query, {signal: controller.signal});
     const data = await response.json();
     if (pending !== controller) return;
     if (!response.ok) throw new Error(data.error);
     result = data;
-    $('status').textContent = 'Scan voltooid tot en met blok ' + Number(data.through).toLocaleString('nl-NL') + '. Gemiddelde over volledige UTC-dagen. ' +
+    stale = false;
+    savedScan = {key: scanKey(), data};
+    try { localStorage.setItem('denet-last-scan-v1', JSON.stringify(savedScan)); } catch {}
+    $('status').textContent = 'Scan voltooid tot en met blok ' + Number(data.through).toLocaleString('nl-NL') + ' via ' + data.provider + ' op ' + scanTime(data) +
+      '. Gemiddelde over volledige UTC-dagen. ' +
       (data.warnings.length ? 'Onvolledig: ' + data.warnings.join(' ') : '');
   } catch (error) {
-    if (pending === controller) $('status').textContent = 'Scan mislukt. ' + error.message;
+    if (pending === controller) {
+      $('status').textContent = 'Scan mislukt. ' + error.message +
+        (result ? ' Zichtbaar: laatst geslaagde scan van ' + scanTime(result) + '.' : '');
+    }
   } finally {
     if (pending === controller) {
       pending = undefined;

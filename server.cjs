@@ -2,6 +2,7 @@ const http = require('node:http');
 const {readFile} = require('node:fs/promises');
 const {join, dirname} = require('node:path');
 const {scan, verifiedProfiles} = require('./tracker.cjs');
+const {withRpcFallback} = require('./rpc.cjs');
 const {spawn} = require('node:child_process');
 const {getAsset, isSea} = require('node:sea');
 
@@ -9,23 +10,25 @@ const packaged = isSea();
 const host = packaged ? '127.0.0.1' : process.env.HOST || '127.0.0.1';
 const port = Number(process.env.PORT || 3000);
 
-const rpcUrl = process.env.PEAQ_RPC_URL || 'https://evm.peaq.network';
+const rpcUrls = [
+  process.env.PEAQ_RPC_URL || 'https://peaq.api.onfinality.io/public',
+  process.env.PEAQ_RPC_FALLBACK_URL || 'https://evm.peaq.network'
+];
 const address = /^0x[0-9a-f]{40}$/i;
 const profilePath = process.env.DENET_POOL_PROFILES || join(packaged ? dirname(process.execPath) : __dirname, 'pool-profiles.json');
-const files = {'/': ['index.html', 'text/html'], '/style.css': ['style.css', 'text/css'], '/app.js': ['app.js', 'text/javascript']};
+const files = {'/': ['index.html', 'text/html'], '/style.css': ['style.css', 'text/css'], '/app.js': ['app.js', 'text/javascript'], '/units.js': ['units.js', 'text/javascript']};
 
-async function rpc(method, params = []) {
-  const response = await fetch(rpcUrl, {
-    method: 'POST',
-    headers: {'Content-Type': 'application/json'},
-    body: JSON.stringify({jsonrpc: '2.0', id: 1, method, params}),
-    signal: AbortSignal.timeout(15000)
-  }).catch(() => { throw new Error('De peaq-RPC is onbereikbaar. Controleer de netwerktoegang.'); });
-  if (!response.ok) throw new Error('peaq-RPC HTTP ' + response.status);
-  const data = await response.json();
-  if (data.error) throw new Error('peaq-RPC weigerde het verzoek (' + data.error.code + ').');
-  if (data.result == null) throw new Error('peaq-RPC gaf geen resultaat terug.');
-  return data.result;
+function logAmounts(data) {
+  if (process.env.DENET_DIAGNOSTICS !== '1') return;
+  const received = data.rows.reduce((total, row) => total + BigInt(row.raw), 0n);
+  console.info(JSON.stringify({
+    event: 'tby-scan', tokenContract: data.tokenContract, decimals: data.decimals,
+    balanceOfRaw: data.balances, receivedRaw: received.toString(), through: data.through
+  }));
+  for (const row of data.rows) console.info(JSON.stringify({
+    event: 'tby-transfer', tokenContract: data.tokenContract, decimals: data.decimals,
+    hash: row.hash, logIndex: row.logIndex, raw: row.raw
+  }));
 }
 
 function decodePoolCandidates(input) {
@@ -48,7 +51,11 @@ async function loadProfiles() {
 
 const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, 'http://localhost');
+  const controller = new AbortController();
+  res.once('close', () => controller.abort());
+  const rpcOptions = {signal: controller.signal};
   const send = (status, data, type = 'application/json') => {
+    if (res.destroyed) return;
     res.writeHead(status, {'Content-Type': type + '; charset=utf-8', 'Cache-Control': 'no-store'});
     res.end(type === 'application/json' ? JSON.stringify(data) : data);
   };
@@ -57,7 +64,10 @@ const server = http.createServer(async (req, res) => {
     const hash = url.searchParams.get('hash');
     if (!/^0x[0-9a-f]{64}$/i.test(hash)) return send(400, {error: 'Ongeldige transactiehash.'});
     try {
-      const transaction = await rpc('eth_getTransactionByHash', [hash]);
+      const transaction = await withRpcFallback(rpcUrls, async rpc => {
+        if (Number(await rpc('eth_chainId')) !== 3338) throw new Error('RPC is geen peaq mainnet.');
+        return rpc('eth_getTransactionByHash', [hash]);
+      }, rpcOptions);
       return send(200, {
         to: transaction.to, input: transaction.input,
         poolCandidates: decodePoolCandidates(transaction.input)
@@ -72,7 +82,16 @@ const server = http.createServer(async (req, res) => {
     if (!wallets.length || wallets.length > 10 || wallets.some(wallet => !address.test(wallet)) || ![7, 30].includes(days)) {
       return send(400, {error: 'Gebruik één tot tien wallets en een periode van 7 of 30 dagen.'});
     }
-    try { return send(200, await scan(rpc, wallets, days, {profiles: await loadProfiles()})); }
+    try {
+      const profiles = await loadProfiles();
+      const data = await withRpcFallback(rpcUrls, async (rpc, provider) => {
+        const result = await scan(rpc, wallets, days, {profiles});
+        if (rpc.outage && result.warnings.length) throw rpc.outage;
+        return {...result, provider};
+      }, rpcOptions);
+      logAmounts(data);
+      return send(200, {...data, scannedAt: new Date().toISOString()});
+    }
     catch (error) { return send(502, {error: error.message}); }
   }
   const file = Object.hasOwn(files, url.pathname) && files[url.pathname];

@@ -44,7 +44,7 @@ const secondInBatch = log({...f.payments[2], index: '0x94', raw: '1'}, 24);
 function mock({logs = incoming, members = (pool) => pool === f.pool ? roster : [],
   address = id => id === f.license ? f.wallet : otherWallet, trace = () => ({pre: {}, post: {}}),
   execution = () => ({structLogs: [{op: 'STOP', depth: 1}]}), codeAt = address => address === f.pool ? clone(storageFixture.implementation) : code,
-  head = 30, storageAt, failLogs = false, snapshotReceipt = receipt} = {}) {
+  head = 30, storageAt, logPageLimit, failLogs = false, snapshotReceipt = receipt} = {}) {
   const calls = new Map();
   const rpc = async (method, params = []) => {
     const key = JSON.stringify([method, params]);
@@ -53,12 +53,16 @@ function mock({logs = incoming, members = (pool) => pool === f.pool ? roster : [
     if (method === 'eth_chainId') return '0xd0a';
     if (method === 'eth_getBlockByNumber') {
       const height = heightOf(params[0]);
-      const timestamp = Math.floor((now - Math.min(head - height, 400000) * (hour / 2)) / 1000);
+      const timestamp = Math.floor((now - Math.min(head - height, 400000) * (logPageLimit ? hour / 4 : hour / 2)) / 1000);
       return {number: hex(height), hash: hash(height), timestamp: hex(timestamp), transactions: [hash(1000 + height)]};
     }
     if (method === 'eth_getLogs') {
       if (failLogs) throw new Error('RPC timeout');
-      return logs;
+      const {fromBlock, toBlock} = params[0];
+      if (logPageLimit && Number(toBlock) - Number(fromBlock) + 1 > logPageLimit) {
+        throw Object.assign(new Error('HTTP 503'), {retryable: true});
+      }
+      return logs.filter(log => Number(log.blockNumber) >= Number(fromBlock) && Number(log.blockNumber) <= Number(toBlock));
     }
     if (method === 'eth_getCode') return codeAt(...params);
     if (method === 'eth_getStorageAt') {
@@ -228,4 +232,12 @@ test('enkel geslaagd snapshot naar bekend contract levert licentie-ID op', () =>
   assert.deepEqual(decodeSnapshot(snapshot, receipt), {licenseId: '2135', poolAddress: f.pool});
   assert.equal(decodeSnapshot(snapshot, {...receipt, status: '0x0'}), null);
   assert.equal(decodeSnapshot({...snapshot, to: regularSender}, receipt), null);
+});
+
+test('blijvende 503 verkleint logbereiken zonder betalingen over te slaan', async () => {
+  const logs = [log(f.payments[0], 250), log(f.payments[1], 300)];
+  const {rpc, calls} = mock({head: 300, logs, logPageLimit: 125});
+  const result = await run(rpc);
+  assert.deepEqual(result.rows.map(row => row.hash), f.payments.slice(0, 2).map(payment => payment.hash));
+  assert.ok([...calls.keys()].filter(call => call.includes('eth_getLogs')).length >= 3);
 });

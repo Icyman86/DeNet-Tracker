@@ -1,0 +1,80 @@
+const {setTimeout: delay} = require('node:timers/promises');
+
+function temporary(message) {
+  return Object.assign(new Error(message), {retryable: true});
+}
+
+function createRpc(url, {fetcher = fetch, wait = delay, signal} = {}) {
+  const queue = [];
+  let active = 0;
+  function schedule() {
+    while (active < 3 && queue.length) {
+      const job = queue.shift();
+      active++;
+      job().finally(() => { active--; schedule(); });
+    }
+  }
+
+  async function request(method, params) {
+    signal?.throwIfAborted();
+    const timeout = AbortSignal.timeout(12000);
+    let response;
+    try {
+      response = await fetcher(url, {
+        method: 'POST', headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({jsonrpc: '2.0', id: 1, method, params}),
+        signal: signal ? AbortSignal.any([signal, timeout]) : timeout
+      });
+    } catch {
+      signal?.throwIfAborted();
+      throw temporary('De peaq-RPC is onbereikbaar.');
+    }
+    if (!response.ok) {
+      await response.body?.cancel().catch(() => {});
+      const message = 'peaq-RPC HTTP ' + response.status;
+      if ([408, 429, 500, 502, 503, 504].includes(response.status)) throw temporary(message);
+      throw new Error(message);
+    }
+    const data = await response.json();
+    if (data.error) {
+      const detail = typeof data.error.message === 'string' ? data.error.message.slice(0, 160) : '';
+      const message = 'peaq-RPC weigerde het verzoek (' + data.error.code + '). ' + detail;
+      if ([429, 503, -32005].includes(data.error.code) && !/range|result|response size/i.test(detail)) throw temporary(message);
+      throw new Error(message);
+    }
+    if (data.result == null) throw new Error('peaq-RPC gaf geen resultaat terug.');
+    return data.result;
+  }
+
+  const rpc = (method, params = []) => new Promise((resolve, reject) => {
+    queue.push(async () => {
+      try {
+        try {
+          resolve(await request(method, params));
+        } catch (error) {
+          if (!error.retryable) throw error;
+          await wait(350, undefined, {signal});
+          resolve(await request(method, params));
+        }
+      } catch (error) {
+        if (error.retryable) rpc.outage = error;
+        reject(error);
+      }
+    });
+    schedule();
+  });
+  return rpc;
+}
+
+async function withRpcFallback(urls, operation, options) {
+  let failure;
+  for (const url of new Set(urls)) {
+    options?.signal?.throwIfAborted();
+    try {
+      return await operation(createRpc(url, options), new URL(url).hostname);
+    } catch (error) { failure = error; }
+  }
+  throw failure;
+}
+
+module.exports = {createRpc, withRpcFallback};

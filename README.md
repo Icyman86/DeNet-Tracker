@@ -98,11 +98,22 @@ zijn de geverifieerde selector en beide hashes verplicht.
 
 Hash de **bytes** van `eth_getCode` met SHA-256, dus decodeer eerst de
 hexstring. De app vergelijkt de pool- en managerhashes met de historische
-runtimecode. De standaard RPC is `https://evm.peaq.network`. Gebruik
-`PEAQ_RPC_URL` voor een archief-RPC met traces als de standaard-RPC die
-data niet levert. Een mislukte logscan levert geen nulbedragen. Een scan
-met ontbrekende historische koppelingen toont de bekende cijfers en een
-waarschuwing.
+runtimecode. De tracker probeert standaard eerst
+`https://peaq.api.onfinality.io/public` en daarna `https://evm.peaq.network`.
+Stel zo nodig `PEAQ_RPC_URL` en `PEAQ_RPC_FALLBACK_URL` in voor archief-RPC's
+met trace-ondersteuning. Tijdelijke RPC-fouten krijgen één retry per
+request. Bij een aanhoudende fout op `eth_getLogs` verkleint de tracker
+het blokbereik van maximaal 2.000 naar minimaal 125 blokken. Per scan
+lopen maximaal drie RPC-verzoeken tegelijk. Een overstap naar de fallback
+start een nieuwe scan en mengt geen data van verschillende providers.
+Bij een mislukte scan blijft de laatste geslaagde scan voor dezelfde
+wallets en periode zichtbaar, met tijdstempel. De browser bewaart één
+scan lokaal, zolang daarvoor opslagruimte beschikbaar is.
+
+Via **Input** staan het TBY-contract, de ruwe waarde, logindex en
+decimalen bij de betaling. Met `DENET_DIAGNOSTICS=1` logt de app deze
+gegevens ook in de terminal, samen met ruwe `balanceOf`-waarden en het
+ruwe ontvangen totaal als afzonderlijke velden.
 
 ## Starten en testen
 

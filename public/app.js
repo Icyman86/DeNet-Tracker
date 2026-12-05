@@ -160,6 +160,9 @@ function render() {
 async function showInput(hash) {
   const dialog = $('transaction');
   dialog.dataset.hash = hash;
+  const pools = $('transaction-pools');
+  pools.hidden = true;
+  pools.textContent = '';
   $('transaction-to').textContent = hash;
   $('transaction-input').textContent = 'Input ophalen…';
   dialog.showModal();
@@ -169,6 +172,11 @@ async function showInput(hash) {
     if (!response.ok) throw new Error(transaction.error);
     if (dialog.dataset.hash !== hash) return;
     $('transaction-to').textContent = 'Doelcontract: ' + (transaction.to ?? 'Geen');
+    if (transaction.poolCandidates?.length) {
+      pools.textContent = 'Mogelijke poolnummers in deze aanroep: ' +
+        transaction.poolCandidates.join(', ') + '. De verdeling per uitbetaling is onbekend.';
+      pools.hidden = false;
+    }
     $('transaction-input').textContent = transaction.input || 'Geen input.';
   } catch (error) {
     if (dialog.dataset.hash === hash) $('transaction-input').textContent = error.message;

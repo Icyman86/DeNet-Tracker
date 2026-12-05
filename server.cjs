@@ -28,6 +28,15 @@ async function rpc(method, params = []) {
   return data.result;
 }
 
+function decodePoolCandidates(input) {
+  // The supplied batch call has one ABI array argument. The exact ABI and
+  // its relation to individual Transfer logs still need confirmation.
+  if (!/^0x7177db87(?:[0-9a-f]{64}){2,}$/i.test(input)) return null;
+  const [offset, count, ...entries] = input.slice(10).match(/.{64}/g);
+  if (BigInt('0x' + offset) !== 32n || BigInt('0x' + count) !== BigInt(entries.length)) return null;
+  return entries.map(word => BigInt('0x' + word).toString());
+}
+
 async function scan(wallets, contract, days) {
   if (Number(await rpc('eth_chainId')) !== 3338) throw new Error('Het RPC-adres verwijst niet naar peaq mainnet.');
   const latest = await rpc('eth_getBlockByNumber', ['latest', false]);
@@ -100,7 +109,10 @@ const server = http.createServer(async (req, res) => {
     if (!/^0x[0-9a-f]{64}$/i.test(hash)) return send(400, {error: 'Ongeldige transactiehash.'});
     try {
       const transaction = await rpc('eth_getTransactionByHash', [hash]);
-      return send(200, {to: transaction.to, input: transaction.input});
+      return send(200, {
+        to: transaction.to, input: transaction.input,
+        poolCandidates: decodePoolCandidates(transaction.input)
+      });
     } catch (error) {
       return send(502, {error: error.message});
     }

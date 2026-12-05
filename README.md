@@ -10,8 +10,10 @@ het actuele saldo per wallet en de ontvangsten in de gekozen periode op te
 halen. Live scans gebruiken standaard https://evm.peaq.network.
 Koppel onder **Pools** de uitbetalingsadressen waarvan je de opbrengst wilt
 volgen. Via **Input** bij een transactie kun je het doelcontract en de ruwe
-calldata bekijken. Voor automatische poolnummers is de ABI of een
-geverifieerde beschrijving van de betreffende contractaanroep nodig.
+calldata bekijken. Voor aanroepen met selector `0x7177db87` toont **Input**
+ook de mogelijke poolnummers uit de lijst. Voor toewijzing van een
+individuele uitbetaling aan een pool is een geverifieerd contractevent of
+een andere koppeling met de transfer nodig.
 
 Druk op Ctrl+C in de terminal om de app te stoppen.
 

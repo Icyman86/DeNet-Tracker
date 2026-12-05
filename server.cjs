@@ -1,7 +1,8 @@
 const http = require('node:http');
 const {readFile} = require('node:fs/promises');
 const {join, dirname} = require('node:path');
-const {scan, verifiedProfiles} = require('./tracker.cjs');
+const {scan, verifiedProfiles, pool26Implementation} = require('./tracker.cjs');
+const {readLicenses, managerHash} = require('./licenses.cjs');
 const {withRpcFallback} = require('./rpc.cjs');
 const {spawn} = require('node:child_process');
 const {getAsset, isSea} = require('node:sea');
@@ -51,6 +52,38 @@ async function loadProfiles() {
   }
 }
 
+const inventories = new Map();
+
+async function walletInventory(wallet, signal) {
+  const saved = inventories.get(wallet);
+  if (saved && Date.now() - Date.parse(saved.scannedAt) < 60000) return saved;
+  let partial;
+  let data;
+  try {
+    data = await withRpcFallback(rpcUrls, async (rpc, provider) => {
+      const inventory = {
+        ...await readLicenses(rpc, wallet, {apiKey: process.env.SUBSCAN_API_KEY, signal}),
+        provider, scannedAt: new Date().toISOString()
+      };
+      if (rpc.outage && inventory.warnings.length) {
+        partial ??= inventory;
+        throw rpc.outage;
+      }
+      return inventory;
+    }, {signal});
+  } catch (error) {
+    signal.throwIfAborted();
+    if (!partial) throw error;
+    data = partial;
+  }
+  if (!data.warnings.length) {
+    inventories.delete(wallet);
+    inventories.set(wallet, data);
+    if (inventories.size > 20) inventories.delete(inventories.keys().next().value);
+  }
+  return data;
+}
+
 const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, 'http://localhost');
   const controller = new AbortController();
@@ -78,6 +111,15 @@ const server = http.createServer(async (req, res) => {
       return send(502, {error: error.message});
     }
   }
+  if (url.pathname === '/api/licenses') {
+    const wallet = url.searchParams.get('wallet')?.toLowerCase();
+    if (!address.test(wallet)) return send(400, {error: 'Gebruik een geldig walletadres.'});
+    try {
+      return send(200, await walletInventory(wallet, controller.signal));
+    } catch (error) {
+      return send(502, {error: error.message});
+    }
+  }
   if (url.pathname === '/api/scan') {
     const wallets = [...new Set(url.searchParams.getAll('wallet').map(value => value.toLowerCase()))];
     const days = Number(url.searchParams.get('days'));
@@ -86,13 +128,28 @@ const server = http.createServer(async (req, res) => {
     }
     try {
       const profiles = await loadProfiles();
+      const inventoryWarnings = [];
+      for (const wallet of wallets) {
+        try {
+          const inventory = await walletInventory(wallet, controller.signal);
+          if (inventory.warnings.length) inventoryWarnings.push('Actuele poolgegevens zijn onvolledig voor ' + wallet + '.');
+          for (const {poolAddress, currentPool} of inventory.licenses) {
+            if (poolAddress && !profiles.has(poolAddress)) {
+              profiles.set(poolAddress, {id: currentPool, implementation: pool26Implementation, managerCodeSha256: managerHash});
+            }
+          }
+        } catch {
+          controller.signal.throwIfAborted();
+          inventoryWarnings.push('Actuele pools konden niet worden opgehaald voor ' + wallet + '.');
+        }
+      }
       const data = await withRpcFallback(rpcUrls, async (rpc, provider) => {
         const result = await scan(rpc, wallets, days, {profiles});
         if (rpc.outage && result.warnings.length) throw rpc.outage;
         return {...result, provider};
       }, rpcOptions);
       logAmounts(data);
-      return send(200, {...data, scannedAt: new Date().toISOString()});
+      return send(200, {...data, warnings: [...inventoryWarnings, ...data.warnings], scannedAt: new Date().toISOString()});
     }
     catch (error) { return send(502, {error: error.message}); }
   }

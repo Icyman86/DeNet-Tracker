@@ -9,6 +9,7 @@ const defaults = {wallets: [{address: defaultWallet, label: 'Hoofdwallet'}], poo
 let settings = defaults;
 try { settings = JSON.parse(localStorage.getItem('denet-settings')) || defaults; } catch {}
 let demo = false;
+const licenseInventories = new Map();
 let result;
 let stale = false;
 const scanCache = 'denet-scans-v2';
@@ -24,6 +25,8 @@ let editType;
 const save = () => localStorage.setItem('denet-settings', JSON.stringify(settings));
 const days = () => Number($('days').value);
 const dateAt = offset => new Date(Date.parse(new Date().toISOString().slice(0, 10)) + offset * 86400000).toISOString();
+const storageFormat = new Intl.NumberFormat('nl-NL', {maximumFractionDigits: 2});
+const activationFormat = new Intl.DateTimeFormat('nl-NL', {dateStyle: 'medium', timeZone: 'UTC'});
 const dateFormat = new Intl.DateTimeFormat('nl-NL', {day: 'numeric', month: 'short', timeZone: 'UTC'});
 const timeFormat = new Intl.DateTimeFormat('nl-NL', {dateStyle: 'medium', timeStyle: 'medium', timeZone: 'UTC'});
 const short = address => address.slice(0, 6) + '…' + address.slice(-4);
@@ -61,6 +64,7 @@ function removeButton(type, entry) {
   button.setAttribute('aria-label', 'Verwijder ' + entry.label);
   button.onclick = () => {
     settings[type] = settings[type].filter(item => item.address !== entry.address);
+    if (type === 'wallets') licenseInventories.delete(entry.address);
     save();
     if (type === 'wallets') reset();
     else render();
@@ -113,10 +117,9 @@ function render() {
     poolTotals.set(key, pool);
     if (row.status !== 'assigned') continue;
     const id = row.licenseIds[0];
-    const license = licenseTotals.get(id) ?? {amount: 0n, count: 0, pools: new Set()};
+    const license = licenseTotals.get(id) ?? {amount: 0n, count: 0};
     license.amount += raw;
     license.count++;
-    if (row.poolId !== null) license.pools.add(row.poolId);
     licenseTotals.set(id, license);
   }
   const elapsedDays = data ? (Date.parse(data.averageUntil) - Date.parse(data.startDate)) / 86400000 : 0;
@@ -181,20 +184,46 @@ function render() {
       units(rawSum(payments.filter(row => row.kind === 'other'))), average(payments), removeButton('wallets', wallet)]);
   }
 
-  const licenses = new Map();
-  for (const license of data?.licenses.filter(inScope) ?? []) {
-    const records = licenses.get(license.id) ?? [];
-    records.push(license);
-    licenses.set(license.id, records);
-  }
+  const selectedWallets = walletEntries.filter(wallet => !selected || wallet.address === selected);
+  const inventories = selectedWallets.map(wallet => ({wallet, entry: licenseInventories.get(wallet.address)}));
+  const licenses = demo ? data.licenses.filter(inScope) : inventories.flatMap(({entry}) => entry?.data?.licenses ?? []);
   const licenseTable = $('license-rows');
   licenseTable.replaceChildren();
-  if (!licenses.size) emptyRow(licenseTable, 'Geen bekende licenties in deze selectie.', 6);
-  for (const [id, records] of licenses) {
-    const total = licenseTotals.get(id);
-    const currentPools = [...new Set(records.map(record => record.currentPool).filter(Boolean))];
-    appendRow(licenseTable, [id, currentPools.join(', ') || 'Onbekend', [...(total?.pools ?? [])].join(', ') || '—',
-      records.map(record => record.wallet).join(', '), String(total?.count ?? 0), units(total?.amount ?? 0n)]);
+  const complete = demo || inventories.every(({entry}) => entry?.data && !entry.error && !entry.loading);
+  const active = licenses.filter(license => license.active === true).length;
+  const penaltyWarnings = licenses.filter(license => license.penalty > 5).length;
+  const pools = new Set(licenses.map(license => license.currentPool).filter(Boolean));
+  const hasStorage = licenses.length > 0 && licenses.every(license => license.provedMiB != null);
+  const storage = hasStorage ? licenses.reduce((sum, license) => sum + Number(license.provedMiB), 0) : null;
+  $('license-summary').textContent = licenses.length ? [
+    licenses.length + (complete ? ' licenties' : ' bekende licenties'),
+    licenses.every(license => license.active != null) ? active + ' actief' : null,
+    licenses.every(license => license.poolAddress || license.currentPool) ? pools.size + ' pools' : null,
+    storage === null ? null : storageFormat.format(storage / 1024) + ' GiB bewezen',
+    licenses.every(license => license.penalty != null || license.active === false && !license.currentPool)
+      ? penaltyWarnings + ' penaltywaarschuwingen' : null
+  ].filter(Boolean).join(' · ') : '';
+  $('license-status').textContent = demo ? '' : inventories.map(({wallet, entry}) => {
+    const status = entry?.loading ? 'licenties ophalen…' : entry?.error;
+    const saved = entry?.data;
+    const source = saved ? saved.source + ' · ' + scanTime(saved) : '';
+    return wallet.label + ' · ' + [status, source, saved?.sourceWarning, ...(saved?.warnings ?? [])].filter(Boolean).join(' · ');
+  }).join(' | ');
+  if (!licenses.length) emptyRow(licenseTable, !selectedWallets.length ? 'Voeg een wallet toe.' :
+    complete ? 'Geen DeNet-licenties voor deze selectie.' : 'Licenties nog niet beschikbaar.', 10);
+  for (const license of [...licenses].sort((a, b) => Number(a.id) - Number(b.id))) {
+    const total = licenseTotals.get(license.id);
+    const owner = link(wallets.get(license.wallet) ?? short(license.wallet), 'https://peaq.subscan.io/account/' + license.wallet);
+    const status = license.active == null ? '—' : license.active ? 'Actief' : 'Inactief';
+    const beneficiary = license.beneficiary ? link(short(license.beneficiary), 'https://peaq.subscan.io/account/' + license.beneficiary) : '—';
+    appendRow(licenseTable, [
+      license.id, status,
+      license.provedMiB == null ? '—' : storageFormat.format(Number(license.provedMiB) / 1024) + ' GiB',
+      license.currentPool ? '#' + license.currentPool : '—',
+      license.penalty == null ? '—' : String(license.penalty),
+      license.activatedAt ? activationFormat.format(new Date(license.activatedAt)) : '—',
+      owner, beneficiary, total ? String(total.count) : '—', total ? units(total.amount) : '—'
+    ]);
   }
 
   const table = $('rows');
@@ -253,6 +282,27 @@ function rememberScan(data) {
 }
 const scanLabel = data => data.warnings.length ? 'laatste onvolledige scan' : 'laatst geslaagde scan';
 const scanTime = data => timeFormat.format(new Date(data.scannedAt)) + ' UTC';
+async function refreshLicenses(wallet, force = false) {
+  const previous = licenseInventories.get(wallet);
+  if (previous?.loading || (previous?.data && !force)) return;
+  const entry = {data: previous?.data, loading: true};
+  licenseInventories.set(wallet, entry);
+  render();
+  try {
+    const response = await fetch('/api/licenses?' + new URLSearchParams({wallet}));
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.error);
+    entry.data = data;
+  } catch (error) {
+    entry.error = 'Licenties ophalen mislukt. ' + error.message;
+  } finally {
+    entry.loading = false;
+    render();
+  }
+}
+async function refreshWalletLicenses() {
+  for (const {address} of settings.wallets) await refreshLicenses(address, true);
+}
 function reset() {
   pending?.abort();
   pending = undefined;
@@ -289,6 +339,7 @@ $('editor-form').onsubmit = event => {
     demo = false;
     reset();
   } else render();
+  if (editType === 'wallets') void refreshLicenses(address);
 };
 $('demo').onclick = () => { demo = true; reset(); };
 $('days').onchange = reset;
@@ -332,6 +383,7 @@ $('scan').onclick = async () => {
       pending = undefined;
       $('scan').disabled = false;
       render();
+      void refreshWalletLicenses();
     }
   }
 };
@@ -344,3 +396,4 @@ function syncNav() {
 window.addEventListener('hashchange', syncNav);
 syncNav();
 reset();
+void refreshWalletLicenses();

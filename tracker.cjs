@@ -368,4 +368,7 @@ async function scan(rpc, wallets, days, {now = Date.now(), profiles = verifiedPr
     averageUntil: new Date(Math.min(today, Math.floor(headTime / dayMs) * dayMs)).toISOString()};
 }
 
-module.exports = {scan, verifiedProfiles, decodeSnapshot};
+module.exports = {
+  scan, verifiedProfiles, decodeSnapshot,
+  manager, pool26Implementation, uint, encode, decodeMembers, sha256
+};

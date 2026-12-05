@@ -22,6 +22,27 @@ Alle bedragen blijven intern gehele basiseenheden. De interface toont
 maximaal 18 decimalen. Voor een positief, kleiner daggemiddelde toont ze
 `< 0,000000000000000001 TBY`.
 
+## Actuele licenties per wallet
+
+Bij het openen van de app en na het toevoegen van een wallet laadt de
+licentietabel automatisch, onafhankelijk van de gekozen betaalperiode.
+De tabel toont het NFT-eigendom, de activatie, actuele pool, het
+afzonderlijke beloningsadres, de penalty en de bewezen opslag in GiB.
+De activiteitsstatus volgt het laatste bewijs of een pooltoetreding in de
+afgelopen zes uur, zoals in de DeNet Datakeeper Console. TBY staat
+alleen per licentie in de tabel als een betaling eenduidig is toegewezen.
+
+Met de omgevingsvariabele `SUBSCAN_API_KEY` gebruikt de server
+`POST /api/scan/evm/erc721/collectibles` op `peaq.api.subscan.io` met
+paginering en een filter op het DeNet ERC-721-contract. Het aantal en
+het eigendom worden op hetzelfde peaq-blok via het contract gecontroleerd.
+Zonder sleutel, of wanneer Subscan geen volledige, actuele lijst levert,
+leest de tracker de eigenaarslijst rechtstreeks uit dat contract.
+Activatie, pool en opslag worden op datzelfde blok gelezen. Op Windows
+kan de sleutel in PowerShell worden ingesteld met
+`$env:SUBSCAN_API_KEY = 'jouw-sleutel'` voordat de EXE wordt gestart.
+De browser krijgt de sleutel niet.
+
 ## Toewijzing aan pools en licenties
 
 De scanner gebruikt uitsluitend `Transfer`-logs van het vaste TBY-contract.
@@ -73,7 +94,10 @@ een telling boven 32 of dubbele actieve IDs. De fixture voor blok
 `0xc101d3` bevat gesimuleerde opslagwoorden op basis van de opgegeven feiten:
 28 actieve licenties, waaronder 2135. Deze woorden zijn geen live RPC-export.
 
-Voor andere, onafhankelijk geverifieerde pools ondersteunt de app directe
+Pools met dezelfde geverifieerde implementatie worden voor de geselecteerde
+wallets automatisch gevonden via de poolmanager. Het huidige lidmaatschap
+is geen bewijs voor een betaling. De historische controles blijven per
+betalingsblok nodig. Voor andere, onafhankelijk geverifieerde pools ondersteunt de app directe
 pool- en managerimplementaties waarvan de getters alleen afhangen van hun
 eigen contracttoestand. De pool-getter moet zonder argumenten aanroepbaar
 zijn en één ABI-array `uint32[]` teruggeven. Per profiel is één

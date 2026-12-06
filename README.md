@@ -27,7 +27,8 @@ maximaal 18 decimalen. Voor een positief, kleiner daggemiddelde toont ze
 Zolang het dashboard openstaat, scant de app standaard bij het openen en
 vijf minuten na afloop van elke scan. Via **Automatisch bijwerken** kan
 dit worden uitgezet. Na controle van de vorige blokhash haalt dezelfde
-RPC voor dezelfde selectie alleen nieuwe logs op. Bij een gewijzigde
+RPC voor dezelfde selectie alleen nieuwe logs op. De app scant tot het
+laatste gefinaliseerde blok op peaq. Bij een gewijzigde
 blokhash of een andere provider wordt de periode volledig gescand.
 
 De daggrafiek stapelt herkende poolbetalingen per wallet. Kies een staaf

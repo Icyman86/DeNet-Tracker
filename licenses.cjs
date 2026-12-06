@@ -91,7 +91,7 @@ async function recentPoolJoins(rpc, head, cutoff, licenses) {
 
 async function readLicenses(rpc, wallet, {apiKey, signal, fetcher = fetch} = {}) {
   if (await rpc('eth_chainId') !== '0xd0a') throw new Error('RPC is geen peaq mainnet.');
-  const head = await rpc('eth_getBlockByNumber', ['latest', false]);
+  const head = await rpc('eth_getBlockByNumber', ['finalized', false]);
   const tag = head.number;
   const headTime = BigInt(head.timestamp);
   const cutoff = headTime - activityWindow;

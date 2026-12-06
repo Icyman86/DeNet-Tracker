@@ -152,7 +152,8 @@ const server = http.createServer(async (req, res) => {
         const cacheKey = JSON.stringify([key, url]);
         const checkpoint = scanCheckpoints.get(cacheKey);
         const result = await scan(rpc, wallets, days, {
-          profiles, checkpoint, includeCurrentLicenses: false, maxLogRange: quickNodes.includes(url) ? 10000n : 2000n
+          profiles, checkpoint, includeCurrentLicenses: false, blockTag: 'finalized',
+          maxLogRange: quickNodes.includes(url) ? 10000n : 2000n
         });
         if (rpc.outage && result.warnings.length) throw rpc.outage;
         if (checkpoint && BigInt(result.through) < BigInt(checkpoint.through)) {

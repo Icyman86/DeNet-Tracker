@@ -133,7 +133,7 @@ function hasRelevantWrite(trace, target, watched) {
   return false;
 }
 
-async function scan(rpc, wallets, days, {now = Date.now(), profiles = verifiedProfiles(), checkpoint, maxLogRange = 2000n, includeCurrentLicenses = true} = {}) {
+async function scan(rpc, wallets, days, {now = Date.now(), profiles = verifiedProfiles(), checkpoint, maxLogRange = 2000n, includeCurrentLicenses = true, blockTag = 'latest'} = {}) {
   if (Number(await rpc('eth_chainId')) !== chainId) throw new Error('Het RPC-adres verwijst niet naar peaq mainnet.');
   const cache = new Map();
   function cached(method, params) {
@@ -143,7 +143,7 @@ async function scan(rpc, wallets, days, {now = Date.now(), profiles = verifiedPr
   }
   const block = tag => cached('eth_getBlockByNumber', [tag, false]);
   const call = (to, data, tag) => cached('eth_call', [{to, data}, tag]);
-  const latest = await block('latest');
+  const latest = await block(blockTag);
   const head = BigInt(latest.number);
   const headTime = Number(latest.timestamp) * 1000;
   if (!isHash.test(latest.hash) || !Number.isSafeInteger(headTime)) throw new Error('Ongeldig peaq-blok.');

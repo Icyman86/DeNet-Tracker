@@ -97,7 +97,7 @@ async function readLicenses(rpc, wallet, {apiKey, signal, fetcher = fetch} = {})
   const cutoff = headTime - activityWindow;
   const code = target => rpc('eth_getCode', [target, tag]);
   const call = (to, selector, arg) => rpc('eth_call', [{to, data: '0x' + selector + (arg === undefined ? '' : encode(arg))}, tag]);
-  if (sha256(await code(contract)) !== nftHash) throw new Error('Onbekende versie van het DeNet-licentiecontract.');
+  if (await sha256(await code(contract)) !== nftHash) throw new Error('Onbekende versie van het DeNet-licentiecontract.');
   const idsOnChain = async () => {
     const ids = decodeMembers(await call(contract, '2873c8cb', wallet));
     if (BigInt(ids.length) !== uint(await call(contract, '70a08231', wallet))) {

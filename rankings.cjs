@@ -1,4 +1,3 @@
-const {createConnection, isIP} = require('node:net');
 const {manager, encode, uint, decodeMembers, sha256} = require('./tracker.cjs');
 const {managerHash} = require('./licenses.cjs');
 
@@ -111,30 +110,6 @@ async function readRankings(rpc) {
   };
 }
 
-function parseEndpoints(config) {
-  if (!config || Array.isArray(config) || typeof config !== 'object') throw new Error('Invalid endpoint configuration');
-  const entries = Object.entries(config);
-  if (entries.length > 50) throw new Error('Too many endpoints');
-  return new Map(entries.map(([id, value]) => {
-    if (!/^(0|[1-9]\d{0,9})$/.test(id) || BigInt(id) > 0xffffffffn || !value || !isIP(value.ip) ||
-        !Number.isInteger(value.port) || value.port < 1 || value.port > 65535) throw new Error('Invalid node endpoint');
-    return [id, {ip: value.ip, port: value.port}];
-  }));
-}
-
-function tcpReachable({ip, port}, signal) {
-  return new Promise(resolve => {
-    const socket = createConnection({host: ip, port, signal});
-    function finish(ok) {
-      socket.destroy();
-      resolve(ok);
-    }
-    socket.setTimeout(2500, () => finish(false));
-    socket.once('connect', () => finish(true));
-    socket.once('error', () => finish(false));
-  });
-}
-
 async function readPoolTransactions(pool, apiKey, signal, fetcher = fetch) {
   if (!apiKey) return {state: 'noKey'};
   const response = await fetcher('https://peaq.api.subscan.io/api/scan/evm/transactions', {
@@ -162,4 +137,4 @@ async function readPoolTransactions(pool, apiKey, signal, fetcher = fetch) {
   return {state: 'sample', total: transactions.size, failed: [...transactions.values()].filter(success => !success).length};
 }
 
-module.exports = {readRankings, rankNodes, qualityScore, decodeChallenge, parseEndpoints, tcpReachable, readPoolTransactions};
+module.exports = {readRankings, rankNodes, qualityScore, decodeChallenge, readPoolTransactions};

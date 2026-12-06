@@ -1,4 +1,3 @@
-const {createHash} = require('node:crypto');
 
 const chainId = 3338;
 const tby = '0xfa99c5a41eb33521cba06d5de0f9fd93837e5c99';
@@ -15,7 +14,11 @@ const isHash = /^0x[0-9a-f]{64}$/i;
 const word = /^[0-9a-f]{64}$/i;
 const hex = number => '0x' + number.toString(16);
 const encode = number => BigInt(number).toString(16).padStart(64, '0');
-const sha256 = code => createHash('sha256').update(Buffer.from(code.slice(2), 'hex')).digest('hex');
+async function sha256(code) {
+  const bytes = Uint8Array.from(code.slice(2).match(/../g) || [], pair => parseInt(pair, 16));
+  const digest = await crypto.subtle.digest('SHA-256', bytes);
+  return Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('');
+}
 
 function uint(data, bits = 256) {
   if (typeof data !== 'string' || !word.test(data.slice(2)) || !data.startsWith('0x')) {
@@ -232,7 +235,7 @@ async function scan(rpc, wallets, days, {now = Date.now(), profiles = verifiedPr
       const code = await cached('eth_getCode', [pool, tag]);
       if (!runtimeCode.test(code)) throw new Error('Geen poolcode op dit blok.');
       const profile = profiles.get(pool);
-      if (profile.poolCodeSha256 && sha256(code) !== profile.poolCodeSha256) throw new Error('Onbekende poolimplementatie.');
+      if (profile.poolCodeSha256 && await sha256(code) !== profile.poolCodeSha256) throw new Error('Onbekende poolimplementatie.');
       const id = uint(await call(pool, '0xe0d7d0e9', tag)).toString();
       if (id !== profile.id) throw new Error('Onverwacht pool-ID.');
       return {id, code};
@@ -248,7 +251,7 @@ async function scan(rpc, wallets, days, {now = Date.now(), profiles = verifiedPr
       const {code} = await poolState(pool, tag);
       const managerCode = await cached('eth_getCode', [manager, tag]);
       if (!runtimeCode.test(managerCode) ||
-          (profile.managerCodeSha256 && sha256(managerCode) !== profile.managerCodeSha256)) {
+          (profile.managerCodeSha256 && await sha256(managerCode) !== profile.managerCodeSha256)) {
         throw new Error('Onbekende managerimplementatie.');
       }
       if (!profile.implementation) {

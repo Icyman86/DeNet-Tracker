@@ -1,7 +1,8 @@
 const assert = require('node:assert/strict');
 const {test} = require('node:test');
 const {createServer} = require('node:net');
-const {decodeChallenge, qualityScore, rankNodes, parseEndpoints, tcpReachable, readPoolTransactions} = require('../rankings.cjs');
+const {parseEndpoints, tcpReachable} = require('../endpoints.cjs');
+const {decodeChallenge, qualityScore, rankNodes, readPoolTransactions} = require('../rankings.cjs');
 
 const word = n => BigInt(n).toString(16).padStart(64, '0');
 

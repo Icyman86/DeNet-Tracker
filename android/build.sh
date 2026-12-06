@@ -15,8 +15,12 @@ trap 'rm -rf "$work"' EXIT
 mkdir -p "$work/classes" "$work/dex" "$root/dist"
 sources=("$root"/android/src/net/denet/tracker/*.java)
 
+mkdir -p "$work/assets"
+cp "$root/public/index.html" "$root/public/style.css" "$work/assets/"
+"$root/node_modules/.bin/esbuild" "$root/android/dashboard.js" --bundle --platform=browser \
+  --format=iife --outfile="$work/assets/app.js"
 "$tools/aapt2" compile --dir "$root/android/res" -o "$work/resources.zip"
-"$tools/aapt2" link -I "$platform" --manifest "$root/android/AndroidManifest.xml" \
+"$tools/aapt2" link -A "$work/assets" -I "$platform" --manifest "$root/android/AndroidManifest.xml" \
   -o "$work/base.apk" "$work/resources.zip"
 if [[ -n ${ANDROID_ECJ_JAR:-} ]]; then
   java -jar "$ANDROID_ECJ_JAR" -source 8 -target 8 -proc:none \

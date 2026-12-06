@@ -219,11 +219,10 @@ De normale app en de tests gebruiken alleen ingebouwde Node.js-modules.
 
 ## Android
 
-[Download de Android-APK](downloads/DeNet-Tracker-Android.apk) voor
-Android 8 of nieuwer. Verbind de app met de tracker op je computer via
-het lokale netwerk of met een bestaande tracker via HTTPS. De
-[Android-handleiding](android/README.md) beschrijft de installatie en
-de benodigde serverinstellingen.
+[Download de zelfstandige Android-APK](downloads/DeNet-Tracker-Android.apk)
+voor Android 8 of nieuwer met een actuele Android System WebView. Voeg je
+publieke walletadres toe. De telefoon leest de peaq-blockchain via wifi of
+mobiele data. Meer informatie staat in de [Android-handleiding](android/README.md).
 
 ## Windows-versie
 

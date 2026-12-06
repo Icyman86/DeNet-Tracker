@@ -123,3 +123,8 @@ aside { background: #10100ed9; }
   .dashboard-grid { grid-template-columns: minmax(0, 1fr); }
   #open-settings { margin: 8px 0 0; align-self: start; }
 }
+
+.ranking-filters { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin-top: 12px; }
+#rankings .head { flex-wrap: wrap; }
+#ranking-transactions:empty { display: none; }
+#ranking-rows .own-license { background: #f7de3715; }

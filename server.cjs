@@ -3,6 +3,7 @@ const {readFile} = require('node:fs/promises');
 const {join, dirname} = require('node:path');
 const {scan, verifiedProfiles, pool26Implementation} = require('./tracker.cjs');
 const {readLicenses, managerHash} = require('./licenses.cjs');
+const {readRankings, parseEndpoints, tcpReachable, readPoolTransactions} = require('./rankings.cjs');
 const {withRpcFallback} = require('./rpc.cjs');
 const {spawn} = require('node:child_process');
 const {getAsset, isSea} = require('node:sea');
@@ -86,6 +87,40 @@ async function walletInventory(wallet, signal) {
   return data;
 }
 
+const endpointPath = process.env.DENET_NODE_ENDPOINTS || join(packaged ? dirname(process.execPath) : __dirname, 'node-endpoints.json');
+const rankingRpcs = [
+  process.env.PEAQ_RPC_URL, process.env.PEAQ_RPC_FALLBACK_URL,
+  'https://peaq.api.onfinality.io/public', ...rpcUrls
+].filter(Boolean);
+let rankingSnapshot;
+const poolSamples = new Map();
+
+async function loadRanking(signal) {
+  if (rankingSnapshot && Date.now() - Date.parse(rankingSnapshot.scannedAt) < 120000) return rankingSnapshot;
+  const data = await withRpcFallback(rankingRpcs, async (rpc, provider) => ({
+    ...await readRankings(rpc), provider
+  }), {signal});
+  let endpoints = new Map();
+  let endpointConfigError = false;
+  try {
+    endpoints = parseEndpoints(JSON.parse(await readFile(endpointPath, 'utf8')));
+  } catch (error) {
+    endpointConfigError = error.code !== 'ENOENT' || Boolean(process.env.DENET_NODE_ENDPOINTS);
+  }
+  signal.throwIfAborted();
+  const ids = new Set(data.rows.map(row => row.id));
+  const probes = Object.create(null);
+  const pending = [...endpoints].filter(([id]) => ids.has(id));
+  for (let offset = 0; offset < pending.length; offset += 5) {
+    await Promise.all(pending.slice(offset, offset + 5).map(async ([id, endpoint]) => {
+      probes[id] = await tcpReachable(endpoint, signal);
+    }));
+  }
+  signal.throwIfAborted();
+  rankingSnapshot = {...data, probes, endpointConfigError, scannedAt: new Date().toISOString()};
+  return rankingSnapshot;
+}
+
 const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, 'http://localhost');
   const controller = new AbortController();
@@ -97,6 +132,28 @@ const server = http.createServer(async (req, res) => {
     res.end(type === 'application/json' ? JSON.stringify(data) : data);
   };
   if (req.method !== 'GET') return send(405, {error: 'Methode niet toegestaan.'});
+  if (url.pathname === '/api/rankings') {
+    try {
+      return send(200, await loadRanking(controller.signal));
+    } catch (error) {
+      return send(502, {error: error.message});
+    }
+  }
+  if (url.pathname === '/api/pool-transactions') {
+    const id = url.searchParams.get('pool');
+    const pool = rankingSnapshot?.pools.find(pool => String(pool.id) === id);
+    if (!pool) return send(404, {error: 'Pool unavailable'});
+    const saved = poolSamples.get(pool.address);
+    if (saved && Date.now() - saved.time < 120000) return send(200, saved.data);
+    try {
+      const data = await readPoolTransactions(pool.address, process.env.SUBSCAN_API_KEY, controller.signal);
+      poolSamples.set(pool.address, {data, time: Date.now()});
+      if (poolSamples.size > 50) poolSamples.delete(poolSamples.keys().next().value);
+      return send(200, data);
+    } catch (error) {
+      return send(502, {error: error.message});
+    }
+  }
   if (url.pathname === '/api/transaction') {
     const hash = url.searchParams.get('hash');
     if (!/^0x[0-9a-f]{64}$/i.test(hash)) return send(400, {error: 'Ongeldige transactiehash.'});

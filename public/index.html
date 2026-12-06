@@ -10,7 +10,7 @@
 <body>
 <aside>
   <a class="brand" href="#overzicht"><b>◈</b> DeNet Tracker</a>
-  <nav id="navigation" aria-label="Navigation" data-i18n-label="nav"><a href="#overzicht"><span data-i18n="overview">Overview</span></a><a href="#pools"><span data-i18n="pools">Pools</span></a><a href="#licenties"><span data-i18n="licenses">Licenses</span></a><a href="#transacties"><span data-i18n="transactions">Transactions</span></a><a href="#wallets"><span data-i18n="wallets">Wallets</span></a></nav>
+  <nav id="navigation" aria-label="Navigation" data-i18n-label="nav"><a href="#overzicht"><span data-i18n="overview">Overview</span></a><a href="#pools"><span data-i18n="pools">Pools</span></a><a href="#rankings"><span data-i18n="rankings">Rankings</span></a><a href="#licenties"><span data-i18n="licenses">Licenses</span></a><a href="#transacties"><span data-i18n="transactions">Transactions</span></a><a href="#wallets"><span data-i18n="wallets">Wallets</span></a></nav>
   <button id="open-settings" data-i18n="settings">Settings</button>
   <div class="chain">● &nbsp; peaq mainnet</div>
 </aside>
@@ -50,6 +50,25 @@
       <p data-i18n="model">Ideal with constant proven storage and no failed proofs · 1 TB per year = 1 TBY · 1 TBY = US$ 170</p></div></div>
     <p id="comparison-period" class="empty"></p>
     <div class="table-wrap"><table><thead><tr><th data-i18n="rewardWallet">Reward wallet</th><th data-i18n="storage">Proven storage</th><th data-i18n="expected">Expected</th><th data-i18n="receivedPools">Received from pools</th><th data-i18n="difference">Difference</th><th data-i18n="ofExpected">Share of expected</th></tr></thead><tbody id="comparison-rows"></tbody></table></div>
+  </section>
+  <section class="panel" id="rankings" data-panel="rankings">
+    <div class="head"><div><h2 data-i18n="rankings">Rankings</h2><p data-i18n="rankingMethod">Score out of 100: proof recency (60 points over 24 hours) and penalty (40 points, minus 4 per penalty point).</p></div>
+      <button id="refresh-ranking" data-i18n="loadRankings">Load rankings</button></div>
+    <div class="ranking-filters">
+      <select id="ranking-pool" data-i18n-label="rankingScope" aria-label="Ranking scope"></select>
+      <label class="auto-scan"><input type="checkbox" id="ranking-mine"> <span data-i18n="myLicenses">My licenses only</span></label>
+    </div>
+    <p id="ranking-status" class="empty" role="status"></p>
+    <p id="ranking-transactions" class="empty" role="status"></p>
+    <div class="table-wrap">
+      <table><thead><tr><th data-i18n="globalRank">Overall rank</th><th data-i18n="poolRank">Pool rank</th><th data-i18n="pools">Pools</th><th data-i18n="licenseId">License ID</th><th data-i18n="quality">Score</th><th data-i18n="lastProof">Last proof</th><th data-i18n="penalty">Penalty</th><th data-i18n="storage">Proven storage</th><th data-i18n="reachable">TCP reachability</th></tr></thead><tbody id="ranking-rows"></tbody></table>
+    </div>
+    <div class="ranking-filters">
+      <button id="ranking-prev" type="button" data-i18n="previousPage">Previous</button>
+      <span id="ranking-page"></span>
+      <button id="ranking-next" type="button" data-i18n="nextPage">Next</button>
+    </div>
+    <p class="empty" data-i18n="rankingLimits">Ranks are for licenses. Penalty points measure failed proofs, and TCP reachability is checked separately for configured addresses.</p>
   </section>
   <section class="panel" id="licenties" data-panel="licenses">
     <div class="head"><div><h2 data-i18n="licenses">Licenses</h2><p data-i18n="licenseHint">Only unambiguously attributed rewards count per license.</p></div></div>

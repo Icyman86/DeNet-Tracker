@@ -22,6 +22,41 @@ Alle bedragen blijven intern gehele basiseenheden. De interface toont
 maximaal 18 decimalen. Voor een positief, kleiner daggemiddelde toont ze
 `< 0,000000000000000001 TBY`.
 
+## Klassement en bereikbaarheid
+
+Open **Rankings** om alle bij de DeNet-poolmanager geregistreerde pools te
+laden. Selecteer een pool voor de rang binnen die pool of gebruik **My
+licenses only** om je walletlicenties terug te vinden. De rang wordt vóór
+het filteren berekend. Gelijke scores delen dezelfde plaats.
+
+De score gaat tot 100 punten. De laatste bevestigde proof levert maximaal
+60 punten, lineair dalend naar nul na 24 uur. De penalty levert maximaal
+40 punten met vier punten aftrek per penalty-punt. Licenties zonder
+verifieerbare proof-tijd krijgen geen score. De gegevens komen uit het
+laatste gefinaliseerde peaq-blok. De score is een trackermaatstaf.
+
+Met `SUBSCAN_API_KEY` toont een geselecteerde pool hoeveel transacties
+mislukten in een steekproef van maximaal 100 recente geïndexeerde
+transacties die rechtstreeks aan het poolcontract werden gericht. De
+steekproef geldt voor de pool. Penalty-punten gaan over mislukte bewijzen
+en zijn geen cumulatieve teller van mislukte transacties.
+
+Voor je eigen nodes kun je naast `server.cjs` een lokaal bestand
+`node-endpoints.json` maken, met het IP-adres en de TCP-poort per
+licentie-ID. De inhoud wordt niet meegestuurd naar peaq of Subscan.
+Als alternatief kun je `DENET_NODE_ENDPOINTS` naar een bestand wijzen.
+
+```json
+{
+  "2135": {"ip": "192.0.2.10", "port": 4001}
+}
+```
+
+Vervang het voorbeeldadres en de poort door die van je eigen node. Bij
+het laden van het klassement probeert de tracker de ingestelde poort te
+openen vanaf de computer waarop de app draait. De TCP-controle weegt
+niet mee in de score en toont de bereikbaarheid vanaf die computer.
+
 ## Taal en dashboardindeling
 
 Nieuwe gebruikers voegen eerst hun eigen wallet toe. Eerder opgeslagen wallets

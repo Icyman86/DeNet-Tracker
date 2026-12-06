@@ -231,6 +231,121 @@ function renderComparison(data, wallets, rewards, units) {
   }
 }
 
+let rankings;
+let rankingLoading = false;
+let rankingError;
+let rankingPage = 0;
+const poolSamples = new Map();
+const pageSize = 50;
+
+function renderRankings() {
+  const selector = $('ranking-pool');
+  const selected = rankings?.pools.some(pool => String(pool.id) === selector.value) ? selector.value : '';
+  selector.replaceChildren(new Option(t('allPools'), ''), ...(rankings?.pools ?? []).map(pool =>
+    new Option(t('pool', {id: pool.id}), String(pool.id))));
+  selector.value = selected;
+  $('refresh-ranking').textContent = t(rankings ? 'refreshRankings' : 'loadRankings');
+  $('refresh-ranking').disabled = rankingLoading;
+  const status = [];
+  if (rankingLoading) status.push(t('loadingRankings'));
+  if (rankingError) status.push(t('rankingFailed'), providerMessage(rankingError));
+  if (rankings) {
+    status.push(t('rankingSummary', {
+      pools: rankings.pools.filter(pool => pool.count !== null).length, licenses: rankings.rows.length,
+      time: timeFormat.format(new Date(rankings.asOf)) + ' UTC'
+    }));
+    if (rankings.missingPools.length || rankings.rows.some(row => row.score === null && row.proofBlock !== '0x0')) {
+      status.push(t('rankingPartial'));
+    }
+    if (rankings.endpointConfigError) status.push(t('rankingConfigError'));
+  }
+  $('ranking-status').textContent = status.join(' ');
+  const sample = poolSamples.get(selected);
+  $('ranking-transactions').textContent = selected ? t({
+    loading: 'poolTxLoading', noKey: 'poolTxKey', sample: 'poolTxSample', failed: 'poolTxUnavailable'
+  }[sample?.state] ?? 'poolTxLoading', sample) : '';
+
+  const mine = new Set(settings.wallets.flatMap(wallet =>
+    licenseInventories.get(wallet.address)?.data?.licenses.map(license => license.id) ?? []));
+  const rows = rankings?.rows.filter(row => (!selected || String(row.pool) === selected) &&
+    (!$('ranking-mine').checked || mine.has(row.id))) ?? [];
+  const pages = Math.ceil(rows.length / pageSize);
+  rankingPage = Math.max(0, Math.min(rankingPage, pages - 1));
+  $('ranking-prev').disabled = rankingPage === 0;
+  $('ranking-next').disabled = rankingPage + 1 >= pages;
+  $('ranking-page').textContent = pages ? (rankingPage + 1) + ' / ' + pages : '';
+  const table = $('ranking-rows');
+  table.replaceChildren();
+  if (!rows.length && rankings) emptyRow(table, t('rankingEmpty'), 9);
+  for (const row of rows.slice(rankingPage * pageSize, (rankingPage + 1) * pageSize)) {
+    const probe = rankings.probes[row.id];
+    const label = mine.has(row.id) ? element('strong', row.id) : row.id;
+    appendRow(table, [
+      String(row.overallRank ?? '—'), String(row.poolRank ?? '—'), t('pool', {id: row.pool}), label,
+      row.score === null ? '—' : row.score + ' / 100',
+      row.lastProof ? timeFormat.format(new Date(row.lastProof)) + ' UTC' : '—',
+      String(row.penalty), storageFormat.format(Number(row.provedMiB) / 1024) + ' GiB',
+      probe === undefined ? '—' : t(probe ? 'tcpYes' : 'tcpNo')
+    ]);
+    if (mine.has(row.id)) table.lastElementChild.classList.add('own-license');
+  }
+}
+
+async function refreshPoolSample() {
+  const pool = $('ranking-pool').value;
+  if (!pool || poolSamples.has(pool)) return;
+  poolSamples.set(pool, {state: 'loading'});
+  renderRankings();
+  try {
+    const response = await fetch('/api/pool-transactions?' + new URLSearchParams({pool}));
+    if (!response.ok) throw new Error('HTTP ' + response.status);
+    poolSamples.set(pool, await response.json());
+  } catch {
+    poolSamples.set(pool, {state: 'failed'});
+  } finally {
+    renderRankings();
+  }
+}
+
+async function refreshRankings() {
+  if (rankingLoading || !settings.wallets.length) return;
+  rankingLoading = true;
+  rankingError = undefined;
+  renderRankings();
+  try {
+    const response = await fetch('/api/rankings');
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.error);
+    rankings = data;
+    poolSamples.clear();
+  } catch (error) {
+    rankingError = error;
+  } finally {
+    rankingLoading = false;
+    renderRankings();
+    void refreshPoolSample();
+  }
+}
+
+$('refresh-ranking').onclick = refreshRankings;
+$('ranking-pool').onchange = () => {
+  rankingPage = 0;
+  renderRankings();
+  void refreshPoolSample();
+};
+$('ranking-mine').onchange = () => {
+  rankingPage = 0;
+  renderRankings();
+};
+$('ranking-prev').onclick = () => {
+  rankingPage--;
+  renderRankings();
+};
+$('ranking-next').onclick = () => {
+  rankingPage++;
+  renderRankings();
+};
+
 function render() {
   const onboarding = settings.wallets.length === 0;
   $('welcome').hidden = !onboarding;
@@ -243,6 +358,7 @@ function render() {
   $('arrange-layout').hidden = onboarding;
   if (onboarding) return;
   renderScanStatus();
+  renderRankings();
   const data = demo ? example() : result;
   const walletEntries = settings.wallets;
   const wallets = new Map(walletEntries.map(wallet => [wallet.address, wallet.label]));
@@ -707,7 +823,10 @@ function syncNav() {
     else anchor.removeAttribute('aria-current');
   });
 }
-window.addEventListener('hashchange', syncNav);
+window.addEventListener('hashchange', () => {
+  syncNav();
+  if (location.hash === '#rankings' && !rankings) void refreshRankings();
+});
 syncNav();
 $('language').replaceChildren(...Object.entries(languages).map(([code, name]) => new Option(name, code)));
 $('language').value = locale();

@@ -246,3 +246,19 @@ for (const logPageError of [
     assert.ok([...calls.keys()].filter(call => call.includes('eth_getLogs')).length >= 3);
   });
 }
+
+test('vervolgscan verifieert het vorige blok en haalt alleen nieuwe logs op', async () => {
+  const options = {now, profiles, includeCurrentLicenses: false};
+  const checkpoint = await scan(mock().rpc, [f.wallet], 7, options);
+  const added = log({hash: hash(317), index: '0x1', raw: '123'}, 31, regularSender);
+  const {rpc, calls} = mock({head: 31, logs: [...incoming, added]});
+  const result = await scan(rpc, [f.wallet], 7, {...options, checkpoint});
+  assert.equal(sum(result.rows), (BigInt(f.expectedTotal) + 123n).toString());
+  assert.equal(result.rows.length, 4);
+  const pages = [...calls.keys()].map(JSON.parse).filter(([method]) => method === 'eth_getLogs');
+  assert.deepEqual(pages.map(([, [range]]) => [range.fromBlock, range.toBlock]), [[hex(31), hex(31)]]);
+  const afterReorg = await scan(mock({head: 31, logs: [added]}).rpc, [f.wallet], 7, {
+    ...options, checkpoint: {...checkpoint, hash: hash(900)}
+  });
+  assert.deepEqual(afterReorg.rows.map(row => row.hash), [added.transactionHash]);
+});

@@ -11,12 +11,13 @@ const packaged = isSea();
 const host = packaged ? '127.0.0.1' : process.env.HOST || '127.0.0.1';
 const port = Number(process.env.PORT || 3000);
 
+const quickNodes = ['https://quicknode1.peaq.xyz', 'https://quicknode2.peaq.xyz', 'https://quicknode3.peaq.xyz'];
+const denetRpc = 'https://rpc.denetwork.xyz';
 const rpcUrls = [
-  process.env.PEAQ_RPC_URL || 'https://peaq.api.onfinality.io/public',
-  process.env.PEAQ_RPC_FALLBACK_URL,
-  'https://peaq.api.onfinality.io/public',
-  'https://evm.peaq.network'
+  process.env.PEAQ_RPC_URL, process.env.PEAQ_RPC_FALLBACK_URL,
+  ...quickNodes, 'https://peaq.api.onfinality.io/public', 'https://evm.peaq.network', denetRpc
 ].filter(Boolean);
+const scanCheckpoints = new Map();
 const address = /^0x[0-9a-f]{40}$/i;
 const profilePath = process.env.DENET_POOL_PROFILES || join(packaged ? dirname(process.execPath) : __dirname, 'pool-profiles.json');
 const files = {'/': ['index.html', 'text/html'], '/style.css': ['style.css', 'text/css'], '/app.js': ['app.js', 'text/javascript'], '/units.js': ['units.js', 'text/javascript']};
@@ -53,6 +54,7 @@ async function loadProfiles() {
 }
 
 const inventories = new Map();
+const incompletePools = inventory => inventory.warnings.some(warning => warning.startsWith('Pool-'));
 
 async function walletInventory(wallet, signal) {
   const saved = inventories.get(wallet);
@@ -65,7 +67,7 @@ async function walletInventory(wallet, signal) {
         ...await readLicenses(rpc, wallet, {apiKey: process.env.SUBSCAN_API_KEY, signal}),
         provider, scannedAt: new Date().toISOString()
       };
-      if (rpc.outage && inventory.warnings.length) {
+      if (rpc.outage && incompletePools(inventory)) {
         partial ??= inventory;
         throw rpc.outage;
       }
@@ -76,7 +78,7 @@ async function walletInventory(wallet, signal) {
     if (!partial) throw error;
     data = partial;
   }
-  if (!data.warnings.length) {
+  if (!incompletePools(data)) {
     inventories.delete(wallet);
     inventories.set(wallet, data);
     if (inventories.size > 20) inventories.delete(inventories.keys().next().value);
@@ -129,10 +131,12 @@ const server = http.createServer(async (req, res) => {
     try {
       const profiles = await loadProfiles();
       const inventoryWarnings = [];
+      const storageInventories = [];
       for (const wallet of wallets) {
         try {
           const inventory = await walletInventory(wallet, controller.signal);
-          if (inventory.warnings.length) inventoryWarnings.push('Actuele poolgegevens zijn onvolledig voor ' + wallet + '.');
+          storageInventories.push(inventory);
+          if (incompletePools(inventory)) inventoryWarnings.push('Actuele poolgegevens zijn onvolledig voor ' + wallet + '.');
           for (const {poolAddress, currentPool} of inventory.licenses) {
             if (poolAddress && !profiles.has(poolAddress)) {
               profiles.set(poolAddress, {id: currentPool, implementation: pool26Implementation, managerCodeSha256: managerHash});
@@ -143,13 +147,26 @@ const server = http.createServer(async (req, res) => {
           inventoryWarnings.push('Actuele pools konden niet worden opgehaald voor ' + wallet + '.');
         }
       }
-      const data = await withRpcFallback(rpcUrls, async (rpc, provider) => {
-        const result = await scan(rpc, wallets, days, {profiles});
+      const key = JSON.stringify([wallets.toSorted(), days, [...profiles].sort()]);
+      const data = await withRpcFallback(rpcUrls, async (rpc, provider, url) => {
+        const cacheKey = JSON.stringify([key, url]);
+        const checkpoint = scanCheckpoints.get(cacheKey);
+        const result = await scan(rpc, wallets, days, {
+          profiles, checkpoint, includeCurrentLicenses: false, maxLogRange: quickNodes.includes(url) ? 10000n : 2000n
+        });
         if (rpc.outage && result.warnings.length) throw rpc.outage;
+        if (checkpoint && BigInt(result.through) < BigInt(checkpoint.through)) {
+          throw new Error('RPC loopt achter op de vorige scan.');
+        }
+        scanCheckpoints.delete(cacheKey);
+        scanCheckpoints.set(cacheKey, result);
+        if (scanCheckpoints.size > 8) scanCheckpoints.delete(scanCheckpoints.keys().next().value);
         return {...result, provider};
       }, rpcOptions);
       logAmounts(data);
-      return send(200, {...data, warnings: [...inventoryWarnings, ...data.warnings], scannedAt: new Date().toISOString()});
+      return send(200, {...data, warnings: [...inventoryWarnings, ...data.warnings],
+        storageInventories: storageInventories.length === wallets.length ? storageInventories : null,
+        rewardCoverageIncomplete: inventoryWarnings.length > 0, scannedAt: new Date().toISOString()});
     }
     catch (error) { return send(502, {error: error.message}); }
   }

@@ -77,3 +77,34 @@ test('RPC aborts work on the failed provider and reports both failures', async (
       }
     }), /first\.example: peaq-RPC HTTP 403 · second\.example: peaq-RPC HTTP 400/);
 });
+
+test('short TBY notation rounds to five places and retains the sign of small differences', async () => {
+  const {formatUnits} = await import('../public/units.js');
+  assert.equal(formatUnits(2589971665505n, 18, 1, 5), '< 0,00001');
+  assert.equal(formatUnits(-1234567890000000000n, 18, 1, 5), '−1,23457');
+  assert.equal(formatUnits(345678960000000000n, 18, 1, 5), '0,34568');
+});
+
+test('storage estimate uses decimal TB, a 365-day year, elapsed seconds and $170 per TBY', async () => {
+  const {expectedTbyRaw, usdPerTby} = await import('../public/units.js');
+  const year = 365 * 86400;
+  assert.equal(expectedTbyRaw(1000000n, year, 18), 1048576000000000000n);
+  assert.equal(expectedTbyRaw(1000000n, year / 2, 18) * usdPerTby, 89128960000000000000n);
+  assert.equal(expectedTbyRaw(1000000n, 0, 18), 0n);
+});
+
+test('Retry-After makes fallback skip a rate-limited provider until it recovers', async () => {
+  const urls = ['https://throttled.example', 'https://healthy.example'];
+  const calls = [];
+  const options = {
+    wait: async () => assert.fail('A long Retry-After should switch providers immediately.'),
+    fetcher: async url => {
+      calls.push(url);
+      return url === urls[0] ? new Response(null, {status: 429, headers: {'Retry-After': '3600'}}) :
+        Response.json({result: '0xd0a'});
+    }
+  };
+  assert.equal(await withRpcFallback(urls, rpc => rpc('eth_chainId'), options), '0xd0a');
+  assert.equal(await withRpcFallback(urls, rpc => rpc('eth_chainId'), options), '0xd0a');
+  assert.deepEqual(calls, [urls[0], urls[1], urls[1]]);
+});

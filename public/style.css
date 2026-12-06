@@ -40,7 +40,6 @@ button:disabled{opacity:.6;cursor:wait}
 .bars{height:170px;padding:7px 8px 0;display:flex;gap:clamp(2px,1vw,12px);border-bottom:1px solid var(--line);background:repeating-linear-gradient(to top,transparent 0 41px,var(--line) 42px 43px);margin-bottom:20px}
 .column{flex:1;position:relative;display:flex;align-items:end;justify-content:center;min-width:0}
 .bar{width:100%;max-width:55px;border-radius:2px 2px 0 0;background:linear-gradient(#ffe64b,#aa8609)}
-.column span{position:absolute;top:100%;margin-top:5px;color:var(--muted);font-size:10px;white-space:nowrap}
 .item{display:flex;align-items:center;gap:10px;padding:11px 0;border-top:1px solid var(--line);overflow-wrap:anywhere}
 .item:first-child{margin-top:12px}
 .item strong,.item code+button{margin-left:auto}
@@ -86,3 +85,17 @@ main {
 #status{max-width:100ch}
 header .actions{flex-wrap:wrap}
 #transaction-tby{overflow-wrap:anywhere}
+
+.scan-status { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.auto-scan { display: inline-flex; gap: 7px; align-items: center; font-size: 13px; white-space: nowrap; }
+.auto-scan input { width: auto; accent-color: var(--accent); }
+.chart-legend { display: flex; flex-wrap: wrap; gap: 5px 16px; margin-bottom: 12px; color: var(--muted); font-size: 13px; }
+.wallet-key { display: inline-flex; align-items: center; gap: 7px; }
+.wallet-color { width: 9px; height: 9px; border-radius: 2px; flex: none; }
+.day-button { display: flex; align-items: end; justify-content: center; width: 100%; height: 100%; padding: 0; border: 0; background: transparent; }
+.day-button:hover { background: #ffffff10; }
+.day-button:disabled { cursor: default; }
+.bar { display: flex; flex-direction: column-reverse; overflow: hidden; background: none; }
+.bar-segment { flex: 0 0 0; }
+.column .date-label { position: absolute; top: 100%; margin-top: 5px; color: var(--muted); font-size: 10px; white-space: nowrap; }
+#daily-details { width: min(620px,94vw); }

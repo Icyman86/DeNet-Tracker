@@ -185,7 +185,9 @@ async function readLicenses(rpc, wallet, {apiKey, signal, fetcher = fetch} = {})
         license.active = false;
       }
     } catch {
-      warnings.add('Pool- of opslaggegevens ontbreken voor een of meer licenties.');
+      warnings.add(license.provedMiB == null
+        ? 'Pool- of opslaggegevens ontbreken voor een of meer licenties.'
+        : 'Activiteitsstatus kon niet voor alle licenties worden gecontroleerd.');
     }
     licenses.push(license);
   }

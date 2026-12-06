@@ -133,7 +133,7 @@ function hasRelevantWrite(trace, target, watched) {
   return false;
 }
 
-async function scan(rpc, wallets, days, {now = Date.now(), profiles = verifiedProfiles()} = {}) {
+async function scan(rpc, wallets, days, {now = Date.now(), profiles = verifiedProfiles(), checkpoint, maxLogRange = 2000n, includeCurrentLicenses = true} = {}) {
   if (Number(await rpc('eth_chainId')) !== chainId) throw new Error('Het RPC-adres verwijst niet naar peaq mainnet.');
   const cache = new Map();
   function cached(method, params) {
@@ -155,6 +155,13 @@ async function scan(rpc, wallets, days, {now = Date.now(), profiles = verifiedPr
   if (decimals !== 18) throw new Error('Het TBY-contract gaf geen 18 decimalen terug.');
   let first = 0n;
   let last = head;
+  let previousRows = [];
+  if (checkpoint && Date.parse(checkpoint.startDate) <= start && BigInt(checkpoint.through) <= head &&
+      (await block(checkpoint.through)).hash === checkpoint.hash) {
+    first = BigInt(checkpoint.through) + 1n;
+    if (Date.parse(checkpoint.throughDate) >= start) last = first;
+    previousRows = checkpoint.rows.filter(row => Date.parse(row.date) >= start);
+  }
   while (first < last) {
     const middle = (first + last) / 2n;
     if (Number((await block(hex(middle))).timestamp) * 1000 < start) first = middle + 1n;
@@ -171,31 +178,45 @@ async function scan(rpc, wallets, days, {now = Date.now(), profiles = verifiedPr
     }
   }));
   const recipients = wallets.map(wallet => '0x' + encode(wallet));
-  const logs = [];
-  let pageSize = 2000n;
-  for (let from = first; from <= head;) {
-    const to = from + pageSize - 1n < head ? from + pageSize - 1n : head;
-    try {
-      const page = await rpc('eth_getLogs', [{
-        address: tby, fromBlock: hex(from), toBlock: hex(to), topics: [transfer, null, recipients]
-      }]);
-      if (!Array.isArray(page)) throw new Error('Ongeldig RPC-resultaat voor logs.');
-      for (const log of page) {
-        const height = BigInt(log.blockNumber);
-        if (height < from || height > to) throw new Error('De RPC retourneerde een log buiten het opgevraagde bereik.');
-        logs.push(log);
+  async function logRange(start, end) {
+    const logs = [];
+    let pageSize = maxLogRange;
+    for (let from = start; from <= end;) {
+      const to = from + pageSize - 1n < end ? from + pageSize - 1n : end;
+      try {
+        const page = await rpc('eth_getLogs', [{
+          address: tby, fromBlock: hex(from), toBlock: hex(to), topics: [transfer, null, recipients]
+        }]);
+        if (!Array.isArray(page)) throw new Error('Ongeldig RPC-resultaat voor logs.');
+        for (const log of page) {
+          const height = BigInt(log.blockNumber);
+          if (height < from || height > to) throw new Error('De RPC retourneerde een log buiten het opgevraagde bereik.');
+          logs.push(log);
+        }
+        from = to + 1n;
+      } catch (error) {
+        if (error.rateLimited) throw error;
+        if ((!error.retryable && !/limit|range|too many|response size|query timeout/i.test(error.message)) || to - from + 1n <= 125n) {
+          throw new Error('TBY-logscan onvolledig. ' + error.message);
+        }
+        const smaller = (to - from + 1n) / 2n;
+        pageSize = smaller > 125n ? smaller : 125n;
       }
-      from = to + 1n;
-    } catch (error) {
-      if ((!error.retryable && !/limit|range|too many|response size|query timeout/i.test(error.message)) || to - from + 1n <= 125n) {
-        throw new Error('TBY-logscan onvolledig. ' + error.message);
-      }
-      const smaller = (to - from + 1n) / 2n;
-      pageSize = smaller > 125n ? smaller : 125n;
     }
+    return logs;
   }
+  const span = head - first + 1n;
+  const chunks = span > maxLogRange * 2n ? 3n : 1n;
+  const chunkSize = (span + chunks - 1n) / chunks;
+  const ranges = [];
+  for (let from = first; from <= head; from += chunkSize) {
+    const end = from + chunkSize - 1n;
+    ranges.push(logRange(from, end < head ? end : head));
+  }
+  const logs = (await Promise.all(ranges)).flat();
 
-  const rows = parseTransfers(logs, wallets);
+  const freshRows = parseTransfers(logs, wallets);
+  const rows = [...previousRows, ...freshRows];
   const licenses = new Map();
   function remember(id, wallet, currentPool = null) {
     const key = id + ':' + wallet;
@@ -267,18 +288,20 @@ async function scan(rpc, wallets, days, {now = Date.now(), profiles = verifiedPr
   }
 
   let traceUnsupported = false;
-  async function stableBlock(tag, pool, hash) {
-    if (traceUnsupported) return false;
-    const {transactions} = await block(tag);
-    let traces;
+  async function blockTrace(tag) {
     try {
-      traces = await cached('debug_traceBlockByNumber', [tag, {
+      return await cached('debug_traceBlockByNumber', [tag, {
         tracer: 'prestateTracer', tracerConfig: {diffMode: true}
       }]);
     } catch (error) {
-      if (/-32601|not supported|not available/i.test(error.message)) traceUnsupported = true;
+      if (/-32601|-32602|not supported|not available/i.test(error.message)) traceUnsupported = true;
       throw error;
     }
+  }
+  async function stableBlock(tag, pool, hash) {
+    if (traceUnsupported) return false;
+    const {transactions} = await block(tag);
+    const traces = await blockTrace(tag);
     if (!Array.isArray(transactions) || !Array.isArray(traces) || traces.length !== transactions.length) return false;
     const stable = traces.every(({txHash, result}, i) => {
       if (txHash?.toLowerCase() !== transactions[i]?.toLowerCase() || !result?.pre || !result?.post) return false;
@@ -294,7 +317,7 @@ async function scan(rpc, wallets, days, {now = Date.now(), profiles = verifiedPr
     return !hasRelevantWrite(execution, transaction.to, new Set([pool, manager]));
   }
 
-  for (const pool of profiles.keys()) {
+  if (includeCurrentLicenses) for (const pool of profiles.keys()) {
     try {
       const {ids} = await roster(pool, latest.number);
       const {id: currentPool} = await poolState(pool, latest.number);
@@ -306,7 +329,7 @@ async function scan(rpc, wallets, days, {now = Date.now(), profiles = verifiedPr
     }
   }
   // The supplied snapshot is a discovery hint, never a reward or current membership proof.
-  try {
+  if (includeCurrentLicenses) try {
     const [tx, receipt] = await Promise.all([
       cached('eth_getTransactionByHash', [referenceSnapshot]), cached('eth_getTransactionReceipt', [referenceSnapshot])
     ]);
@@ -323,8 +346,19 @@ async function scan(rpc, wallets, days, {now = Date.now(), profiles = verifiedPr
     warnings.add('Het bekende snapshot kon niet worden gecontroleerd.');
   }
 
-  for (const row of rows) {
+  for (const row of previousRows) {
+    if (row.attributionWarning) warnings.add(row.attributionWarning);
+    for (const id of row.licenseIds) remember(id, row.wallet);
+  }
+  await Promise.all(freshRows.map(async row => {
     row.date = new Date(Number((await block(row.block)).timestamp) * 1000).toISOString();
+  }));
+  const firstPool = !includeCurrentLicenses && freshRows.find(row => profiles.has(row.from));
+  if (firstPool) await blockTrace(firstPool.block).catch(() => {});
+  if (traceUnsupported) {
+    await Promise.allSettled(freshRows.filter(row => profiles.has(row.from)).map(row => poolState(row.from, row.block)));
+  }
+  for (const row of freshRows) {
     row.kind = profiles.has(row.from) ? 'pool' : 'other';
     row.status = row.kind === 'pool' ? 'unknown' : 'other';
     row.poolId = null;
@@ -333,6 +367,12 @@ async function scan(rpc, wallets, days, {now = Date.now(), profiles = verifiedPr
     try {
       const current = await poolState(row.from, row.block);
       row.poolId = current.id;
+      if (traceUnsupported) {
+        row.reason = 'Deze RPC ondersteunt de vereiste historische trace niet.';
+        row.attributionWarning = 'Historische pool- of licentiegegevens zijn onvolledig.';
+        warnings.add(row.attributionWarning);
+        continue;
+      }
       const previousBlock = hex(BigInt(row.block) - 1n);
       const previous = await poolState(row.from, previousBlock);
       const before = await roster(row.from, previousBlock);
@@ -347,7 +387,8 @@ async function scan(rpc, wallets, days, {now = Date.now(), profiles = verifiedPr
       const earlier = await matches(before.ids, row.wallet, previousBlock);
       if (candidates.join(',') !== earlier.join(',') || (candidates.length && !await stableBlock(row.block, row.from, row.hash))) {
         row.reason = 'Begunstigde of pooltoestand binnen het blok onzeker.';
-        warnings.add('Niet alle koppelingen konden binnen het uitbetalingsblok worden geverifieerd.');
+        row.attributionWarning = 'Niet alle koppelingen konden binnen het uitbetalingsblok worden geverifieerd.';
+        warnings.add(row.attributionWarning);
         continue;
       }
       row.licenseIds = candidates;
@@ -356,14 +397,15 @@ async function scan(rpc, wallets, days, {now = Date.now(), profiles = verifiedPr
     } catch (error) {
       row.reason = /storage-layout/.test(error.message) ? error.message :
         'Historische RPC-data, trace of ondersteunde contracttoestand ontbreekt.';
-      warnings.add('Historische pool- of licentiegegevens zijn onvolledig.');
+      row.attributionWarning = 'Historische pool- of licentiegegevens zijn onvolledig.';
+      warnings.add(row.attributionWarning);
     }
   }
 
   if ((await rpc('eth_getBlockByNumber', [latest.number, false])).hash !== latest.hash) {
     throw new Error('De chain veranderde tijdens de scan. Scan opnieuw.');
   }
-  return {tokenContract: tby, decimals, balances, rows, licenses: [...licenses.values()], warnings: [...warnings], through: latest.number,
+  return {tokenContract: tby, decimals, balances, rows, licenses: [...licenses.values()], warnings: [...warnings], through: latest.number, hash: latest.hash,
     startDate: new Date(start).toISOString(), throughDate: new Date(headTime).toISOString(),
     averageUntil: new Date(Math.min(today, Math.floor(headTime / dayMs) * dayMs)).toISOString()};
 }

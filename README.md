@@ -22,6 +22,27 @@ Alle bedragen blijven intern gehele basiseenheden. De interface toont
 maximaal 18 decimalen. Voor een positief, kleiner daggemiddelde toont ze
 `< 0,000000000000000001 TBY`.
 
+## Automatische updates en vergelijking
+
+Zolang het dashboard openstaat, scant de app standaard bij het openen en
+vijf minuten na afloop van elke scan. Via **Automatisch bijwerken** kan
+dit worden uitgezet. Na controle van de vorige blokhash haalt dezelfde
+RPC voor dezelfde selectie alleen nieuwe logs op. Bij een gewijzigde
+blokhash of een andere provider wordt de periode volledig gescand.
+
+De daggrafiek stapelt herkende poolbetalingen per wallet. Kies een staaf
+voor bedragen, aantallen en aandelen per wallet. De korte bedragnotatie
+rondt het getoonde bedrag af op maximaal vijf decimalen. De berekening
+gebruikt de volledige waarde.
+
+De vergelijking gebruikt de bewezen opslag van bekende licenties per
+beloningsadres. Dit is een momentopname die wordt doorgetrokken over
+dezelfde verstreken tijd als het ontvangsttotaal, inclusief de verstreken
+uren van vandaag. Het model gebruikt één decimale TB (10¹² bytes), een
+jaar van 365 dagen, één TBY per TB-jaar en een aangenomen koers van
+US$ 170 per TBY. Werkelijke opbrengst telt herkende DeNet-poolbetalingen
+op. Bij ontbrekende opslaggegevens laat de app de verwachting open.
+
 ## Actuele licenties per wallet
 
 Bij het openen van de app en na het toevoegen van een wallet laadt de
@@ -122,19 +143,24 @@ zijn de geverifieerde selector en beide hashes verplicht.
 
 Hash de **bytes** van `eth_getCode` met SHA-256, dus decodeer eerst de
 hexstring. De app vergelijkt de pool- en managerhashes met de historische
-runtimecode. De tracker probeert standaard eerst
-`https://peaq.api.onfinality.io/public` en daarna `https://evm.peaq.network`.
+runtimecode. De tracker probeert standaard QuickNode 1, 2 en 3 op `peaq.xyz`.
+Daarna volgen OnFinality, `evm.peaq.network` en `rpc.denetwork.xyz`.
+De laatste vereist authenticatie en geeft zonder toegangsgegevens HTTP 401.
 Stel zo nodig `PEAQ_RPC_URL` en `PEAQ_RPC_FALLBACK_URL` in voor archief-RPC's
 met trace-ondersteuning. Ingestelde endpoints krijgen voorrang, gevolgd
 door de standaardendpoints. Tijdelijke RPC-fouten krijgen één retry per
-request. Bij een aanhoudende fout op `eth_getLogs` verkleint de tracker
-het blokbereik van maximaal 2.000 naar minimaal 125 blokken. Per scan
+request. Bij een lange `Retry-After` schakelt de tracker door en wacht
+met nieuwe verzoeken aan de betreffende provider. Bij een aanhoudende fout op `eth_getLogs` verkleint de tracker
+het blokbereik naar minimaal 125 blokken. QuickNode begint met maximaal
+10.000 blokken en de overige endpoints met maximaal 2.000. Per scan
 lopen maximaal drie RPC-verzoeken tegelijk. Een overstap naar de fallback
 start een nieuwe scan en mengt geen data van verschillende providers.
 Bij een mislukte scan blijft de laatste geslaagde scan voor dezelfde
 wallets en periode zichtbaar, met tijdstempel. De browser onthoudt maximaal
 acht selecties lokaal, zolang daarvoor opslagruimte beschikbaar is.
-Een scan met waarschuwingen vervangt geen eerder volledig resultaat.
+Een scan met ontbrekende saldi of onvolledige poolherkenning vervangt
+geen betere eerdere scan. Waarschuwingen over licentietoewijzing blijven
+zichtbaar bij nieuwe pooltotalen.
 
 Via **Input** staan het TBY-contract, de ruwe waarde, logindex en
 decimalen bij de betaling. Met `DENET_DIAGNOSTICS=1` logt de app deze

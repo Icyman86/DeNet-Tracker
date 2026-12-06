@@ -217,6 +217,14 @@ Gebruik Node.js 24 of nieuwer, voer `npm start` uit en open
 http://localhost:3000. `npm test` voert de lokale fixtures zonder internet uit.
 De normale app en de tests gebruiken alleen ingebouwde Node.js-modules.
 
+## Android
+
+[Download de Android-APK](downloads/DeNet-Tracker-Android.apk) voor
+Android 8 of nieuwer. Verbind de app met de tracker op je computer via
+het lokale netwerk of met een bestaande tracker via HTTPS. De
+[Android-handleiding](android/README.md) beschrijft de installatie en
+de benodigde serverinstellingen.
+
 ## Windows-versie
 
 - [Download voor Windows x64](downloads/DeNet-Tracker-Windows-x64.zip)

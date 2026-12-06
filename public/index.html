@@ -1,60 +1,89 @@
 <!doctype html>
-<html lang="nl">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>DeNet Tracker · TBY-overzicht</title>
+<title>DeNet Tracker · TBY overview</title>
 <link rel="stylesheet" href="/style.css">
 <script type="module" src="/app.js"></script>
 </head>
 <body>
 <aside>
   <a class="brand" href="#overzicht"><b>◈</b> DeNet Tracker</a>
-  <nav aria-label="Navigatie"><a href="#overzicht">◫ &nbsp; Overzicht</a><a href="#pools">◇ &nbsp; Pools</a><a href="#licenties">▤ &nbsp; Licenties</a><a href="#transacties">⇄ &nbsp; Transacties</a><a href="#wallets">▣ &nbsp; Wallets</a></nav>
+  <nav id="navigation" aria-label="Navigation" data-i18n-label="nav"><a href="#overzicht"><span data-i18n="overview">Overview</span></a><a href="#pools"><span data-i18n="pools">Pools</span></a><a href="#licenties"><span data-i18n="licenses">Licenses</span></a><a href="#transacties"><span data-i18n="transactions">Transactions</span></a><a href="#wallets"><span data-i18n="wallets">Wallets</span></a></nav>
+  <button id="open-settings" data-i18n="settings">Settings</button>
   <div class="chain">● &nbsp; peaq mainnet</div>
 </aside>
 <main id="overzicht">
-  <header><div><span id="mode" class="badge"></span><h1>TBY-overzicht</h1><p>TBY-ontvangsten op peaq</p></div>
-  <div class="actions"><select id="wallet-filter" aria-label="Selecteer wallet"></select><select id="days" aria-label="Periode"><option value="7">Laatste 7 dagen</option><option value="30">Laatste 30 dagen</option></select><select id="amount-format" aria-label="Bedragnotatie"><option value="long">Lange notatie</option><option value="short">Korte notatie · 5 decimalen</option></select><button id="scan" class="primary">↻ &nbsp; Wallets scannen</button></div></header>
-  <div class="scan-status"><p id="status" role="status"></p><label class="auto-scan"><input type="checkbox" id="auto-scan" checked> Automatisch bijwerken</label></div>
-  <section class="metrics" aria-label="Kerncijfers">
-    <article><i>◈</i><p>Actueel saldo</p><strong id="balance">—</strong><small>Saldo van de geselecteerde wallets</small></article>
-    <article><i>↓</i><p>Totaal ontvangen</p><strong id="incoming">—</strong><small>Alle inkomende TBY-transfers</small></article>
-    <article><i>◇</i><p>Poolopbrengst</p><strong id="rewards">—</strong><small>Herkende DeNet-poolbetalingen</small></article>
-    <article><i>↗</i><p>Gemiddeld per dag</p><strong id="average">—</strong><small>Alleen volledige UTC-dagen, ook zonder beloning</small></article>
+  <section id="welcome" class="panel onboarding" hidden>
+    <h1 data-i18n="welcome">Add your first wallet</h1>
+    <p data-i18n="welcomeHelp">Enter a public peaq wallet address to see its TBY rewards and DeNet licenses.</p>
+    <form id="welcome-form" novalidate>
+      <label for="welcome-name" data-i18n="name">Name</label>
+      <input id="welcome-name" maxlength="50" required>
+      <label for="welcome-address" data-i18n="address">Address</label>
+      <input id="welcome-address" placeholder="0x…" pattern="0[xX][a-fA-F0-9]{40}" required>
+      <p id="welcome-error" role="alert"></p>
+      <button class="primary" data-i18n="addWallet">Add wallet</button>
+    </form>
   </section>
-  <div class="grid">
-    <section class="panel"><div class="head"><div><h2>Opbrengst per dag</h2><p>Pooluitbetalingen in TBY · UTC. Kies een dag voor details.</p></div></div><div id="chart"></div></section>
-    <section class="panel" id="pools"><div class="head"><div><h2>Pools</h2><p>Opbrengst voor de geselecteerde wallets</p></div><button id="add-pool">＋ Pool</button></div><div id="pool-list"></div></section>
+  <div id="dashboard" hidden>
+  <header><div><span id="mode" class="badge"></span><h1 data-i18n="title">TBY overview</h1><p data-i18n="receipts">TBY receipts on peaq</p></div>
+  <div class="actions"><select id="wallet-filter" aria-label="Select wallet" data-i18n-label="selectWallet"></select><select id="days" aria-label="Period" data-i18n-label="period"><option value="7" data-i18n="last7">Last 7 days</option><option value="30" data-i18n="last30">Last 30 days</option></select><select id="amount-format" aria-label="Amount format" data-i18n-label="format"><option value="long" data-i18n="long">Full precision</option><option value="short" data-i18n="short">Short · 5 decimals</option></select><button id="scan" class="primary" data-i18n="scan">Scan wallets</button></div></header>
+  <div class="scan-status"><p id="status" role="status"></p><label class="auto-scan"><input type="checkbox" id="auto-scan" checked> <span data-i18n="auto">Auto refresh</span></label></div>
+  <div id="layout-tools" class="layout-tools" hidden>
+    <p data-i18n="layoutHelp">Drag panels or use the arrow buttons to reorder them. Use the width button to change their size.</p>
+    <button id="reset-layout" data-i18n="resetLayout">Reset layout</button>
+    <button id="finish-layout" class="primary" data-i18n="done">Done</button>
   </div>
-  <section class="panel stack" id="vergelijking">
-    <div class="head"><div><h2>Verwachte en ontvangen opslagopbrengst</h2>
-      <p>Ideaal bij constante bewezen opslag en zonder mislukte bewijzen · 1 TB per jaar = 1 TBY · 1 TBY = US$ 170</p></div></div>
-    <p id="comparison-period" class="empty"></p>
-    <div class="table-wrap"><table><thead><tr><th>Beloningswallet</th><th>Bewezen opslag</th><th>Verwacht</th><th>Ontvangen uit pools</th><th>Verschil</th><th>Van verwacht</th></tr></thead><tbody id="comparison-rows"></tbody></table></div>
+  <div id="panels" class="dashboard-grid">
+  <section class="metrics" data-panel="metrics" aria-label="Key figures" data-i18n-label="metrics">
+    <article><i>◈</i><p data-i18n="currentBalance">Current balance</p><strong id="balance">—</strong><small data-i18n="balanceHint">Balance of selected wallets</small></article>
+    <article><i>↓</i><p data-i18n="receivedTotal">Total received</p><strong id="incoming">—</strong><small data-i18n="incomingHint">All incoming TBY transfers</small></article>
+    <article><i>◇</i><p data-i18n="poolRewards">Pool rewards</p><strong id="rewards">—</strong><small data-i18n="knownRewards">Recognized DeNet pool payments</small></article>
+    <article><i>↗</i><p data-i18n="average">Daily average</p><strong id="average">—</strong><small data-i18n="averageHint">Full UTC days, including days with no rewards</small></article>
   </section>
-  <section class="panel stack" id="licenties">
-    <div class="head"><div><h2>Licenties</h2><p>Alleen eenduidig gekoppelde bedragen tellen mee per licentie.</p></div></div>
+    <section class="panel" data-panel="daily"><div class="head"><div><h2 data-i18n="daily">Daily rewards</h2><p data-i18n="dailyHint">Pool payments in TBY · UTC. Select a day for details.</p></div></div><div id="chart"></div></section>
+    <section class="panel" id="pools" data-panel="pools"><div class="head"><div><h2 data-i18n="pools">Pools</h2><p data-i18n="poolHint">Rewards for selected wallets</p></div><button id="add-pool" data-i18n="addPool">Label pool address</button></div><div id="pool-list"></div></section>
+  <section class="panel" id="vergelijking" data-panel="comparison">
+    <div class="head"><div><h2 data-i18n="comparison">Expected and received storage rewards</h2>
+      <p data-i18n="model">Ideal with constant proven storage and no failed proofs · 1 TB per year = 1 TBY · 1 TBY = US$ 170</p></div></div>
+    <p id="comparison-period" class="empty"></p>
+    <div class="table-wrap"><table><thead><tr><th data-i18n="rewardWallet">Reward wallet</th><th data-i18n="storage">Proven storage</th><th data-i18n="expected">Expected</th><th data-i18n="receivedPools">Received from pools</th><th data-i18n="difference">Difference</th><th data-i18n="ofExpected">Share of expected</th></tr></thead><tbody id="comparison-rows"></tbody></table></div>
+  </section>
+  <section class="panel" id="licenties" data-panel="licenses">
+    <div class="head"><div><h2 data-i18n="licenses">Licenses</h2><p data-i18n="licenseHint">Only unambiguously attributed rewards count per license.</p></div></div>
     <p id="license-summary" class="empty"></p>
     <p id="license-status" class="empty" role="status"></p>
-    <div class="table-wrap"><table><thead><tr><th>Licentie-ID</th><th>Status</th><th>Bewezen opslag</th><th>Actuele pool</th><th>Penalty</th><th>Activatiedatum</th><th>Eigenaar</th><th>Beloningsadres</th><th>Betalingen</th><th>Toegewezen TBY</th></tr></thead><tbody id="license-rows"></tbody></table></div>
+    <div class="table-wrap"><table><thead><tr><th data-i18n="licenseId">License ID</th><th data-i18n="status">Status</th><th data-i18n="storage">Proven storage</th><th data-i18n="currentPool">Current pool</th><th data-i18n="penalty">Penalty</th><th data-i18n="activation">Activation date</th><th data-i18n="owner">Owner</th><th data-i18n="rewardAddress">Reward address</th><th data-i18n="payments">Payments</th><th data-i18n="assignedTby">Attributed TBY</th></tr></thead><tbody id="license-rows"></tbody></table></div>
   </section>
-  <section class="panel stack" id="transacties">
-    <div class="head"><div><h2>Transacties</h2><p>Inkomende TBY-transfers van de geselecteerde wallets</p></div></div>
-    <div class="table-wrap"><table><thead><tr><th>Datum/tijd (UTC)</th><th>Pool of afzender</th><th>Beloningsadres</th><th>Licentie</th><th>Status</th><th>Logindex</th><th>Transactie</th><th>Bedrag</th></tr></thead><tbody id="rows"></tbody></table></div>
+  <section class="panel" id="transacties" data-panel="transactions">
+    <div class="head"><div><h2 data-i18n="transactions">Transactions</h2><p data-i18n="transactionHint">Incoming TBY transfers for the selected wallets</p></div></div>
+    <div class="table-wrap"><table><thead><tr><th data-i18n="dateTime">Date and time (UTC)</th><th data-i18n="poolOrSender">Pool or sender</th><th data-i18n="rewardAddress">Reward address</th><th data-i18n="license">License</th><th data-i18n="status">Status</th><th data-i18n="logIndex">Log index</th><th data-i18n="transaction">Transaction</th><th data-i18n="amount">Amount</th></tr></thead><tbody id="rows"></tbody></table></div>
   </section>
-  <section class="panel stack" id="wallets">
-    <div class="head"><div><h2>Wallets en scaninstellingen</h2><p>Opbrengst en gemiddelde hebben betrekking op de gekozen periode.</p></div><button id="add-wallet">＋ Wallet</button></div>
-    <div class="table-wrap"><table><thead><tr><th>Wallet</th><th>Saldo</th><th>Ontvangen</th><th>Herkende beloning</th><th>Overig / niet herkend</th><th>Beloning per dag</th><th>Beheer</th></tr></thead><tbody id="wallet-list"></tbody></table></div>
-    <p class="empty">TBY-contract <code>0xFA99C5A41EB33521CBa06d5De0F9Fd93837E5C99</code></p><button id="demo">Toon demodata</button>
+  <section class="panel" id="wallets" data-panel="wallets">
+    <div class="head"><div><h2 data-i18n="wallets">Wallets</h2><p data-i18n="walletHint">Rewards and averages use the selected period.</p></div><button id="add-wallet" data-i18n="addWallet">Add wallet</button></div>
+    <div class="table-wrap"><table><thead><tr><th data-i18n="wallet">Wallet</th><th data-i18n="balance">Balance</th><th data-i18n="received">Received</th><th data-i18n="recognized">Recognized reward</th><th data-i18n="other">Other / unrecognized</th><th data-i18n="rewardPerDay">Reward per day</th><th data-i18n="manage">Manage</th></tr></thead><tbody id="wallet-list"></tbody></table></div>
+    <p class="empty"><span data-i18n="tbyContract">TBY contract</span> <code>0xFA99C5A41EB33521CBa06d5De0F9Fd93837E5C99</code></p><button id="demo" data-i18n="demo">Show demo data</button>
   </section>
+  </div>
+  </div>
 </main>
-<dialog id="editor"><form id="editor-form"><h2 id="editor-title"></h2><label for="label">Naam</label><input id="label" maxlength="50" required><label for="entity-address">Adres</label><input id="entity-address" placeholder="0x…" pattern="0[xX][a-fA-F0-9]{40}" required><p id="editor-error" role="alert"></p><div class="actions"><button type="button" id="cancel">Annuleren</button><button class="primary">Toevoegen</button></div></form></dialog>
+<dialog id="settings-dialog" aria-labelledby="settings-title">
+  <h2 id="settings-title" data-i18n="settings">Settings</h2>
+  <label for="language" data-i18n="language">Language</label>
+  <select id="language"></select>
+  <form method="dialog" class="actions">
+    <button id="arrange-layout" type="button" data-i18n="layout">Arrange dashboard</button>
+    <button data-i18n="close">Close</button>
+  </form>
+</dialog>
+<dialog id="editor"><form id="editor-form" novalidate><h2 id="editor-title"></h2><label for="label" data-i18n="name">Name</label><input id="label" maxlength="50" required><label for="entity-address" data-i18n="address">Address</label><input id="entity-address" placeholder="0x…" pattern="0[xX][a-fA-F0-9]{40}" required><p id="editor-error" role="alert"></p><div class="actions"><button type="button" id="cancel" data-i18n="cancel">Cancel</button><button class="primary" data-i18n="add">Add</button></div></form></dialog>
 <dialog id="daily-details" aria-labelledby="daily-title">
   <h2 id="daily-title"></h2><p id="daily-total"></p>
-  <div class="table-wrap"><table><thead><tr><th>Wallet</th><th>Betalingen</th><th>Poolopbrengst</th><th>Aandeel</th></tr></thead><tbody id="daily-rows"></tbody></table></div>
-  <form method="dialog" class="actions"><button>Sluiten</button></form>
+  <div class="table-wrap"><table><thead><tr><th data-i18n="wallet">Wallet</th><th data-i18n="payments">Payments</th><th data-i18n="poolRewards">Pool rewards</th><th data-i18n="share">Share</th></tr></thead><tbody id="daily-rows"></tbody></table></div>
+  <form method="dialog" class="actions"><button data-i18n="close">Close</button></form>
 </dialog>
-<dialog id="transaction"><form method="dialog"><h2>Transactie-input</h2><p id="transaction-to"></p><p id="transaction-tby"></p><p id="transaction-pools" hidden></p><pre id="transaction-input"></pre><button>Sluiten</button></form></dialog>
+<dialog id="transaction"><form method="dialog"><h2 data-i18n="txInput">Transaction input</h2><p id="transaction-to"></p><p id="transaction-tby"></p><p id="transaction-pools" hidden></p><pre id="transaction-input"></pre><button data-i18n="close">Close</button></form></dialog>
 </body>
 </html>

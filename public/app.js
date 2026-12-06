@@ -1,14 +1,32 @@
+import {languages, translate} from './i18n.js';
 import {expectedTbyRaw, formatUnits, usdPerTby} from './units.js';
 
 const $ = id => document.getElementById(id);
-const defaultWallet = '0x476ccb25d890a3bb936c1c6299a4382aaa13b24f';
-const samples = ['Noord', 'West', 'Centraal'].map((name, index) => ({
-  label: 'DeNet Pool ' + name, address: '0x' + String(index + 1).repeat(40)
+const samples = Array.from({length: 3}, (_, index) => ({
+  address: '0x' + String(index + 1).repeat(40)
 }));
-const defaults = {wallets: [{address: defaultWallet, label: 'Hoofdwallet'}], pools: []};
+const defaults = {wallets: [], pools: []};
 let settings = defaults;
 try { settings = JSON.parse(localStorage.getItem('denet-settings')) || defaults; } catch {}
+const locale = () => Object.hasOwn(languages, settings.language) ? settings.language : 'en';
+const t = (key, values) => translate(locale(), key, values);
 let demo = false;
+let scanStatus = {kind: 'ready'};
+
+function warningKey(message) {
+  if (/snapshot|historisch|koppelingen/i.test(message)) return 'historicalMissing';
+  if (/saldo/i.test(message)) return 'balanceMissing';
+  if (/activatie/i.test(message)) return 'activationMissing';
+  if (/activiteitsstatus|toetredingen/i.test(message)) return 'activityMissing';
+  if (/pool/i.test(message)) return 'poolIncomplete';
+  return 'providerError';
+}
+
+function providerMessage(error) {
+  const codes = [...new Set(String(error?.message ?? error).match(/HTTP [45]\d{2}/g) ?? [])];
+  return [t('providerError'), ...codes].join(' · ');
+}
+
 const licenseInventories = new Map();
 let result;
 let stale = false;
@@ -28,11 +46,22 @@ let editType;
 const save = () => localStorage.setItem('denet-settings', JSON.stringify(settings));
 const days = () => Number($('days').value);
 const dateAt = offset => new Date(Date.parse(new Date().toISOString().slice(0, 10)) + offset * 86400000).toISOString();
-const percentFormat = new Intl.NumberFormat('nl-NL', {style: 'percent', maximumFractionDigits: 1});
-const storageFormat = new Intl.NumberFormat('nl-NL', {maximumFractionDigits: 2});
-const activationFormat = new Intl.DateTimeFormat('nl-NL', {dateStyle: 'medium', timeZone: 'UTC'});
-const dateFormat = new Intl.DateTimeFormat('nl-NL', {day: 'numeric', month: 'short', timeZone: 'UTC'});
-const timeFormat = new Intl.DateTimeFormat('nl-NL', {dateStyle: 'medium', timeStyle: 'medium', timeZone: 'UTC'});
+let percentFormat, storageFormat, activationFormat, dateFormat, timeFormat;
+function localize() {
+  const language = locale();
+  document.documentElement.lang = language;
+  document.title = 'DeNet Tracker · ' + t('title');
+  for (const node of document.querySelectorAll('[data-i18n]')) node.textContent = t(node.dataset.i18n);
+  for (const node of document.querySelectorAll('[data-i18n-label]')) {
+    node.setAttribute('aria-label', t(node.dataset.i18nLabel));
+    if (node.classList.contains('panel-control')) node.title = t(node.dataset.i18nLabel);
+  }
+  percentFormat = new Intl.NumberFormat(language, {style: 'percent', maximumFractionDigits: 1});
+  storageFormat = new Intl.NumberFormat(language, {maximumFractionDigits: 2});
+  activationFormat = new Intl.DateTimeFormat(language, {dateStyle: 'medium', timeZone: 'UTC'});
+  dateFormat = new Intl.DateTimeFormat(language, {day: 'numeric', month: 'short', timeZone: 'UTC'});
+  timeFormat = new Intl.DateTimeFormat(language, {dateStyle: 'medium', timeStyle: 'medium', timeZone: 'UTC'});
+}
 const short = address => address.slice(0, 6) + '…' + address.slice(-4);
 
 function element(tag, value, className) {
@@ -49,23 +78,24 @@ function link(label, url) {
   return anchor;
 }
 function example() {
+  const demoWallet = settings.wallets[0].address;
   const rows = [];
   const amounts = [456, 588, 502, 710, 645, 868, 782];
   for (let offset = 0; offset < days(); offset++) {
     samples.forEach((pool, index) => rows.push({
-      date: dateAt(-offset), wallet: defaultWallet, from: pool.address,
+      date: dateAt(-offset), wallet: demoWallet, from: pool.address,
       kind: 'pool', status: 'assigned', poolId: String(index + 21), licenseIds: [String(index + 1)],
       raw: String(Math.round(amounts[(offset + 2) % 7] * [1, 0.46, 0.19][index]))
     }));
   }
-  rows.push({wallet: defaultWallet, date: dateAt(-1), from: '0x' + '4'.repeat(40), raw: '125', kind: 'other', status: 'other', licenseIds: []});
+  rows.push({wallet: demoWallet, date: dateAt(-1), from: '0x' + '4'.repeat(40), raw: '125', kind: 'other', status: 'other', licenseIds: []});
   return {rows, decimals: 1, startDate: dateAt(1 - days()), averageUntil: dateAt(0),
-    balances: [{wallet: defaultWallet, raw: '433'}],
-    licenses: samples.map((_, index) => ({id: String(index + 1), wallet: defaultWallet, currentPool: String(index + 21)}))};
+    balances: [{wallet: demoWallet, raw: '433'}],
+    licenses: samples.map((_, index) => ({id: String(index + 1), wallet: demoWallet, currentPool: String(index + 21)}))};
 }
 function removeButton(type, entry) {
   const button = element('button', '×');
-  button.setAttribute('aria-label', 'Verwijder ' + entry.label);
+  button.setAttribute('aria-label', t('remove', {name: entry.label}));
   button.onclick = () => {
     settings[type] = settings[type].filter(item => item.address !== entry.address);
     if (type === 'wallets') licenseInventories.delete(entry.address);
@@ -80,8 +110,8 @@ function removeButton(type, entry) {
 }
 const rawSum = rows => rows.reduce((total, row) => total + BigInt(row.raw), 0n);
 const statusLabels = {
-  assigned: 'Eenduidig gekoppeld', shared: 'Gedeeld, niet toegewezen',
-  unknown: 'Licentie onbekend', other: 'Geen herkende poolbeloning'
+  assigned: 'assigned', shared: 'shared',
+  unknown: 'unknownLicense', other: 'unknownReward'
 };
 function appendRow(table, values) {
   const row = element('tr');
@@ -109,7 +139,7 @@ function renderChart(data, wallets, daily, units) {
   const chart = $('chart');
   chart.replaceChildren();
   if (!data) {
-    chart.append(element('p', 'Dagopbrengsten worden na de eerste scan getoond.', 'empty'));
+    chart.append(element('p', t('awaitDaily'), 'empty'));
     return;
   }
   const legend = element('div', undefined, 'chart-legend');
@@ -131,8 +161,8 @@ function renderChart(data, wallets, daily, units) {
     const bar = element('button', undefined, 'day-button');
     bar.type = 'button';
     bar.disabled = !available;
-    bar.title = label + ' · ' + (available ? units(total) : 'nog niet gescand') + (partial && available ? ' · onvolledige dag' : '');
-    bar.setAttribute('aria-label', bar.title + (available ? ' · toon walletdetails' : ''));
+    bar.title = label + ' · ' + (available ? units(total) : t('unscanned')) + (partial && available ? ' · ' + t('partialDay') : '');
+    bar.setAttribute('aria-label', bar.title + (available ? ' · ' + t('walletDetails') : ''));
     const stack = element('span', undefined, 'bar' + (partial ? ' partial' : ''));
     stack.style.height = Number(total * 10000n / max) / 100 + '%';
     for (const item of stats.filter(item => item.amount > 0n)) {
@@ -143,8 +173,8 @@ function renderChart(data, wallets, daily, units) {
     }
     bar.append(stack);
     bar.onclick = () => {
-      $('daily-title').textContent = 'Poolopbrengst · ' + label;
-      $('daily-total').textContent = units(total) + ' totaal' + (partial ? ' · onvolledige UTC-dag' : ' · UTC');
+      $('daily-title').textContent = t('poolRewards') + ' · ' + label;
+      $('daily-total').textContent = t('total', {amount: units(total)}) + (partial ? ' · ' + t('partialDay') : ' · UTC');
       const table = $('daily-rows');
       table.replaceChildren();
       for (const item of stats) {
@@ -166,7 +196,7 @@ function renderComparison(data, wallets, rewards, units) {
   const period = $('comparison-period');
   period.textContent = '';
   if (!data?.throughDate || !wallets.length) {
-    emptyRow(table, 'De vergelijking verschijnt na een TBY-scan.', 6);
+    emptyRow(table, t('awaitComparison'), 6);
     return;
   }
   const seconds = Math.max(0, Math.floor((Date.parse(data.throughDate) - Date.parse(data.startDate)) / 1000));
@@ -183,17 +213,17 @@ function renderComparison(data, wallets, rewards, units) {
       }
     }
   }
-  period.textContent = timeFormat.format(new Date(data.startDate)) + ' tot ' +
-    timeFormat.format(new Date(data.throughDate)) + ' UTC. Verwachting geëxtrapoleerd uit bewezen opslag bij de scan ' +
-    'voor de bekende licenties met dit beloningsadres.';
-  if (!known) period.textContent += ' Opslaggegevens zijn onvolledig.';
-  if (data.rewardCoverageIncomplete) period.textContent += ' Poolherkenning is onvolledig.';
+  period.textContent = t('comparisonPeriod', {
+    start: timeFormat.format(new Date(data.startDate)), end: timeFormat.format(new Date(data.throughDate))
+  });
+  if (!known) period.textContent += ' ' + t('storageIncomplete');
+  if (data.rewardCoverageIncomplete) period.textContent += ' ' + t('poolIncomplete');
   for (const wallet of wallets) {
     const actual = rawSum(rewards.filter(row => row.wallet === wallet.address));
     const storage = known ? storageByWallet.get(wallet.address) : null;
     const expected = storage == null ? null : expectedTbyRaw(storage, seconds, data.decimals);
     const amount = raw => raw == null ? '—' :
-      units(raw) + ' · US$ ' + formatUnits(raw * usdPerTby, data.decimals, 1, 2);
+      units(raw) + ' · US$ ' + formatUnits(raw * usdPerTby, data.decimals, 1, 2, locale());
     const comparable = expected != null && !data.rewardCoverageIncomplete;
     const ratio = comparable && expected > 0n ? percentFormat.format(Number(actual * 10000n / expected) / 10000) : '—';
     appendRow(table, [coloredWallet(wallet), storage == null ? '—' : storageFormat.format(Number(storage) / 1024) + ' GiB',
@@ -202,6 +232,17 @@ function renderComparison(data, wallets, rewards, units) {
 }
 
 function render() {
+  const onboarding = settings.wallets.length === 0;
+  $('welcome').hidden = !onboarding;
+  $('dashboard').hidden = onboarding;
+  $('navigation').hidden = onboarding;
+  if (onboarding && arranging) {
+    arranging = false;
+    applyLayout();
+  }
+  $('arrange-layout').hidden = onboarding;
+  if (onboarding) return;
+  renderScanStatus();
   const data = demo ? example() : result;
   const walletEntries = settings.wallets;
   const wallets = new Map(walletEntries.map(wallet => [wallet.address, wallet.label]));
@@ -209,7 +250,7 @@ function render() {
   const names = new Map(settings.pools.map(pool => [pool.address, pool.label]));
   const filter = $('wallet-filter');
   const selected = wallets.has(filter.value) ? filter.value : '';
-  filter.replaceChildren(new Option('Alle wallets', ''), ...walletEntries.map(wallet => new Option(wallet.label, wallet.address)));
+  filter.replaceChildren(new Option(t('allWallets'), ''), ...walletEntries.map(wallet => new Option(wallet.label, wallet.address)));
   filter.value = selected;
   const inScope = entry => !selected || entry.wallet === selected;
   const selectedChartWallets = chartWallets.filter(wallet => !selected || wallet.address === selected);
@@ -242,11 +283,11 @@ function render() {
   }
   const elapsedDays = data ? (Date.parse(data.averageUntil) - Date.parse(data.startDate)) / 86400000 : 0;
   const units = (amount, divisor = 1) => !data || amount == null || divisor < 1
-    ? '—' : formatUnits(amount, data.decimals, divisor, settings.shortAmounts ? 5 : 18) + ' TBY';
+    ? '—' : formatUnits(amount, data.decimals, divisor, settings.shortAmounts ? 5 : 18, locale()) + ' TBY';
   const average = payments => units(rawSum(payments.filter(row => row.kind === 'pool' && row.date < data?.averageUntil)), elapsedDays);
   const balances = data?.balances.filter(inScope);
-  $('mode').textContent = demo ? 'Demodata' : stale ? 'Laatste bekende scan' :
-    data?.warnings.length ? 'Onvolledige scan' : data ? 'Live · peaq' : 'peaq';
+  $('mode').textContent = demo ? t('demoData') : stale ? t('stale') :
+    data?.warnings.length ? t('partialScan') : data ? t('live') + ' · peaq' : 'peaq';
   $('balance').textContent = balances?.length && balances.every(entry => entry.raw !== null) ? units(rawSum(balances)) : '—';
   $('incoming').textContent = units(rawSum(rows));
   $('rewards').textContent = units(rawSum(rewarded));
@@ -256,17 +297,17 @@ function render() {
 
   const poolList = $('pool-list');
   poolList.replaceChildren();
-  if (!poolTotals.size) poolList.append(element('p', data ? 'Geen herkende poolbetalingen in de selectie.' : 'Scan je wallets om poolbetalingen te laden.', 'empty'));
+  if (!poolTotals.size) poolList.append(element('p', data ? t('noPool') : t('awaitPool'), 'empty'));
   for (const pool of poolTotals.values()) {
     const row = element('div', undefined, 'item');
-    const info = element('div', pool.id ? 'Pool ' + pool.id : 'Pool-ID onbekend');
-    info.append(element('small', pool.count + ' betalingen · ' + (names.get(pool.from) ?? short(pool.from))));
+    const info = element('div', pool.id ? t('pool', {id: pool.id}) : t('poolUnknown'));
+    info.append(element('small', t('paymentCount', {n: pool.count}) + ' · ' + (names.get(pool.from) ?? short(pool.from))));
     row.append(element('i', '◇'), info, element('strong', units(pool.amount)));
     poolList.append(row);
   }
   for (const pool of settings.pools) {
     const row = element('div', undefined, 'item');
-    row.append(element('span', pool.label + ' · adreslabel ' + short(pool.address)), removeButton('pools', pool));
+    row.append(element('span', pool.label + ' · ' + t('addressLabel', {address: short(pool.address)})), removeButton('pools', pool));
     poolList.append(row);
   }
 
@@ -294,25 +335,25 @@ function render() {
   const hasStorage = licenses.length > 0 && licenses.every(license => license.provedMiB != null);
   const storage = hasStorage ? licenses.reduce((sum, license) => sum + Number(license.provedMiB), 0) : null;
   $('license-summary').textContent = licenses.length ? [
-    licenses.length + (complete ? ' licenties' : ' bekende licenties'),
-    licenses.every(license => license.active != null) ? active + ' actief' : null,
-    licenses.every(license => license.poolAddress || license.currentPool) ? pools.size + ' pools' : null,
-    storage === null ? null : storageFormat.format(storage / 1024) + ' GiB bewezen',
+    t(complete ? 'licenseCount' : 'knownLicenseCount', {n: licenses.length}),
+    licenses.every(license => license.active != null) ? t('activeCount', {n: active}) : null,
+    licenses.every(license => license.poolAddress || license.currentPool) ? t('poolCount', {n: pools.size}) : null,
+    storage === null ? null : t('storageCount', {n: storageFormat.format(storage / 1024)}),
     licenses.every(license => license.penalty != null || license.active === false && !license.currentPool)
-      ? penaltyWarnings + ' penaltywaarschuwingen' : null
+      ? t('penaltyCount', {n: penaltyWarnings}) : null
   ].filter(Boolean).join(' · ') : '';
   $('license-status').textContent = demo ? '' : inventories.map(({wallet, entry}) => {
-    const status = entry?.loading ? 'licenties ophalen…' : entry?.error;
+    const status = entry?.loading ? t('loadingLicenses') : entry?.error ? t('licenseFailed') + ' ' + providerMessage(entry.error) : '';
     const saved = entry?.data;
     const source = saved ? saved.source + ' · ' + scanTime(saved) : '';
-    return wallet.label + ' · ' + [status, source, saved?.sourceWarning, ...(saved?.warnings ?? [])].filter(Boolean).join(' · ');
+    return wallet.label + ' · ' + [status, source, saved?.sourceWarning ? t('subscanFallback') : '', ...(saved?.warnings ?? []).map(warning => t(warningKey(warning)))].filter(Boolean).join(' · ');
   }).join(' | ');
-  if (!licenses.length) emptyRow(licenseTable, !selectedWallets.length ? 'Voeg een wallet toe.' :
-    complete ? 'Geen DeNet-licenties voor deze selectie.' : 'Licenties nog niet beschikbaar.', 10);
+  if (!licenses.length) emptyRow(licenseTable, !selectedWallets.length ? t('welcome') :
+    complete ? t('noLicenses') : t('awaitLicenses'), 10);
   for (const license of [...licenses].sort((a, b) => Number(a.id) - Number(b.id))) {
     const total = licenseTotals.get(license.id);
     const owner = link(wallets.get(license.wallet) ?? short(license.wallet), 'https://peaq.subscan.io/account/' + license.wallet);
-    const status = license.active == null ? '—' : license.active ? 'Actief' : 'Inactief';
+    const status = license.active == null ? '—' : license.active ? t('active') : t('inactive');
     const beneficiary = license.beneficiary ? link(short(license.beneficiary), 'https://peaq.subscan.io/account/' + license.beneficiary) : '—';
     appendRow(licenseTable, [
       license.id, status,
@@ -326,17 +367,17 @@ function render() {
 
   const table = $('rows');
   table.replaceChildren();
-  if (!rows.length) emptyRow(table, data ? 'Geen ontvangsten voor deze selectie.' : 'Nog geen scanresultaten.', 8);
+  if (!rows.length) emptyRow(table, data ? t('noReceipts') : t('awaitScan'), 8);
   for (const row of [...rows].sort((a, b) => b.date.localeCompare(a.date))) {
     const controls = element('span');
     if (row.hash) {
-      const input = element('button', 'Input', 'input-button');
+      const input = element('button', t('input'), 'input-button');
       input.onclick = () => showInput(row, data);
       controls.append(link('Subscan ↗', 'https://peaq.subscan.io/tx/' + row.hash), input);
     }
-    const source = row.kind === 'pool' ? row.poolId ? 'Pool ' + row.poolId : 'Pool-ID onbekend' : names.get(row.from) ?? short(row.from);
-    const status = element('span', statusLabels[row.status]);
-    if (row.reason) status.title = row.reason;
+    const source = row.kind === 'pool' ? row.poolId ? t('pool', {id: row.poolId}) : t('poolUnknown') : names.get(row.from) ?? short(row.from);
+    const status = element('span', t(statusLabels[row.status] ?? 'unknownLicense'));
+    if (row.reason) status.title = t(/^Pooltoestand gewijzigd/.test(row.reason) ? 'poolChanged' : 'attributionUnclear');
     appendRow(table, [timeFormat.format(new Date(row.date)), source, row.wallet,
       row.licenseIds.join(', ') || '—', status, row.logIndex ?? '—', controls,
       element('span', '+' + units(BigInt(row.raw)), 'positive')]);
@@ -344,30 +385,30 @@ function render() {
 }
 async function showInput(row, data) {
   const {hash} = row;
-  $('transaction-tby').textContent = 'TBY-contract ' + data.tokenContract + ' · ruwe waarde ' +
-    row.raw + ' · decimalen ' + data.decimals + ' · logindex ' + row.logIndex;
+  $('transaction-tby').textContent = t('txDetails', {
+    contract: data.tokenContract, raw: row.raw, decimals: data.decimals, index: row.logIndex
+  });
   const dialog = $('transaction');
   dialog.dataset.hash = hash;
   const pools = $('transaction-pools');
   pools.hidden = true;
   pools.textContent = '';
   $('transaction-to').textContent = hash;
-  $('transaction-input').textContent = 'Input ophalen…';
+  $('transaction-input').textContent = t('loadingInput');
   dialog.showModal();
   try {
     const response = await fetch('/api/transaction?' + new URLSearchParams({hash}));
     const transaction = await response.json();
     if (!response.ok) throw new Error(transaction.error);
     if (dialog.dataset.hash !== hash) return;
-    $('transaction-to').textContent = 'Doelcontract: ' + (transaction.to ?? 'Geen');
+    $('transaction-to').textContent = t('target', {address: transaction.to ?? t('none')});
     if (transaction.poolCandidates?.length) {
-      pools.textContent = 'Mogelijke poolnummers in deze aanroep: ' +
-        transaction.poolCandidates.join(', ') + '. De verdeling per uitbetaling is onbekend.';
+      pools.textContent = t('poolCandidates', {ids: transaction.poolCandidates.join(', ')});
       pools.hidden = false;
     }
-    $('transaction-input').textContent = transaction.input || 'Geen input.';
+    $('transaction-input').textContent = transaction.input || t('noInput');
   } catch (error) {
-    if (dialog.dataset.hash === hash) $('transaction-input').textContent = error.message;
+    if (dialog.dataset.hash === hash) $('transaction-input').textContent = t('inputFailed') + ' ' + providerMessage(error);
   }
 }
 const scanKey = () => JSON.stringify([days(), settings.wallets.map(wallet => wallet.address).sort()]);
@@ -378,8 +419,23 @@ function rememberScan(data) {
   if (savedScans.size > 8) savedScans.delete(savedScans.keys().next().value);
   try { localStorage.setItem(scanCache, JSON.stringify([...savedScans])); } catch {}
 }
-const scanLabel = data => data.warnings.length ? 'laatste onvolledige scan' : 'laatst geslaagde scan';
 const scanTime = data => timeFormat.format(new Date(data.scannedAt)) + ' UTC';
+const snapshotMessage = () => result ? t(result.warnings.length ? 'snapshotPartial' : 'snapshot', {time: scanTime(result)}) : '';
+function renderScanStatus() {
+  const {kind, error, detail, warnings = []} = scanStatus;
+  let parts;
+  if (demo) parts = [t('demoHint')];
+  else if (kind === 'success') parts = [
+    t('scanSuccess', {block: Number(result.through).toLocaleString(locale()), provider: result.provider, time: scanTime(result)}),
+    ...[...new Set(result.warnings.map(warningKey))].map(key => t(key))
+  ];
+  else if (kind === 'failed') parts = [
+    t('scanFailed'), detail ? t(detail) : providerMessage(error), ...[...new Set(warnings.map(warningKey))].map(key => t(key)), snapshotMessage()
+  ];
+  else if (kind === 'scanning') parts = [t('scanning'), snapshotMessage()];
+  else parts = [snapshotMessage() || t('ready')];
+  $('status').textContent = parts.filter(Boolean).join(' ');
+}
 async function refreshLicenses(wallet, force = false) {
   const previous = licenseInventories.get(wallet);
   if (previous?.loading || (previous?.data && !force)) return;
@@ -392,7 +448,7 @@ async function refreshLicenses(wallet, force = false) {
     if (!response.ok) throw new Error(data.error);
     entry.data = data;
   } catch (error) {
-    entry.error = 'Licenties ophalen mislukt. ' + error.message;
+    entry.error = error;
   } finally {
     entry.loading = false;
     render();
@@ -416,39 +472,52 @@ function reset() {
   result = demo ? undefined : savedScans.get(scanKey());
   stale = Boolean(result);
   $('scan').disabled = false;
-  $('status').textContent = demo ? 'Voorbeeldgegevens · bedragen en poolnamen zijn fictief.' :
-    result ? 'Zichtbaar: ' + scanLabel(result) + ' van ' + scanTime(result) + '.' : 'Klaar voor een scan.';
+  scanStatus = {kind: 'ready'};
   render();
 }
 function edit(type) {
   editType = type;
   $('editor-form').reset();
   $('editor-error').textContent = '';
-  $('editor-title').textContent = type === 'wallets' ? 'Wallet toevoegen' : 'Pooladres labelen';
+  delete $('editor-error').dataset.invalid;
+  $('editor-title').textContent = type === 'wallets' ? t('addWallet') : t('addPool');
   $('editor').showModal();
 }
 $('add-wallet').onclick = () => edit('wallets');
 $('add-pool').onclick = () => edit('pools');
 $('cancel').onclick = () => $('editor').close();
-$('editor-form').onsubmit = event => {
-  event.preventDefault();
-  const address = $('entity-address').value.toLowerCase();
-  const label = $('label').value.trim();
-  if (!label || settings[editType].some(entry => entry.address === address) ||
-      (editType === 'wallets' && settings.wallets.length >= 10)) {
-    $('editor-error').textContent = 'Kies een naam en een uniek adres. Je kunt maximaal tien wallets toevoegen.';
-    return;
+function addEntry(type, labelInput, addressInput, errorNode) {
+  const address = addressInput.value.trim().toLowerCase();
+  const label = labelInput.value.trim();
+  if (!label || !/^0x[0-9a-f]{40}$/.test(address) || settings[type].some(entry => entry.address === address) ||
+      (type === 'wallets' && settings.wallets.length >= 10)) {
+    errorNode.dataset.invalid = 'true';
+    errorNode.textContent = t('invalidWallet');
+    return false;
   }
-  settings[editType].push({address, label});
+  settings[type].push({address, label});
   save();
-  $('editor').close();
-  if (editType === 'wallets' || demo) {
+  delete errorNode.dataset.invalid;
+  errorNode.textContent = '';
+  if (type === 'wallets' || demo) {
     demo = false;
     reset();
   } else render();
-  if (editType === 'wallets') void refreshLicenses(address).then(() => {
+  if (type === 'wallets') void refreshLicenses(address).then(() => {
     if (!pending) scheduleScan(0);
   });
+  return true;
+}
+$('editor-form').onsubmit = event => {
+  event.preventDefault();
+  if (addEntry(editType, $('label'), $('entity-address'), $('editor-error'))) $('editor').close();
+};
+$('welcome-form').onsubmit = event => {
+  event.preventDefault();
+  if (addEntry('wallets', $('welcome-name'), $('welcome-address'), $('welcome-error'))) {
+    event.currentTarget.reset();
+    $('scan').focus();
+  }
 };
 $('demo').onclick = () => { demo = true; reset(); };
 $('days').onchange = () => {
@@ -475,42 +544,33 @@ $('scan').onclick = () => {
 async function scanWallets() {
   if (pending) return;
   reset();
-  if (!settings.wallets.length) {
-    $('status').textContent = 'Voeg minimaal één wallet toe.';
-    $('wallets').scrollIntoView();
-    return;
-  }
+  if (!settings.wallets.length) return;
   const controller = new AbortController();
   pending = controller;
   const query = new URLSearchParams({days: days()});
   settings.wallets.forEach(wallet => query.append('wallet', wallet.address));
   $('scan').disabled = true;
-  $('status').textContent = 'Wallets scannen op peaq…' +
-    (result ? ' Zichtbaar: scan van ' + scanTime(result) + '.' : '');
+  scanStatus = {kind: 'scanning'};
+  renderScanStatus();
   try {
     const response = await fetch('/api/scan?' + query, {signal: controller.signal});
     const data = await response.json();
     if (pending !== controller) return;
     if (!response.ok) throw new Error(data.error);
     if (result && BigInt(data.through) < BigInt(result.through)) {
-      throw new Error('RPC loopt achter op de vorige scan.');
+      throw Object.assign(new Error('RPC behind'), {detail: 'rpcBehind'});
     }
     const lostBalance = result?.balances.some(old => old.raw != null &&
       data.balances.find(balance => balance.wallet === old.wallet)?.raw == null);
     if (result && ((!result.rewardCoverageIncomplete && data.rewardCoverageIncomplete) || lostBalance)) {
-      throw new Error('Nieuwe scan onvolledig. ' + data.warnings.join(' '));
+      throw Object.assign(new Error('Incomplete scan'), {detail: 'partialScan', warnings: data.warnings});
     }
     result = data;
     stale = false;
     rememberScan(data);
-    $('status').textContent = 'Scan voltooid tot en met blok ' + Number(data.through).toLocaleString('nl-NL') + ' via ' + data.provider + ' op ' + scanTime(data) +
-      '. Gemiddelde over volledige UTC-dagen. ' +
-      (data.warnings.length ? 'Onvolledig: ' + data.warnings.join(' ') : '');
+    scanStatus = {kind: 'success'};
   } catch (error) {
-    if (pending === controller) {
-      $('status').textContent = 'Scan mislukt. ' + error.message +
-        (result ? ' Zichtbaar: ' + scanLabel(result) + ' van ' + scanTime(result) + '.' : '');
-    }
+    if (pending === controller) scanStatus = {kind: 'failed', error, detail: error.detail, warnings: error.warnings};
   } finally {
     if (pending === controller) {
       pending = undefined;
@@ -521,6 +581,126 @@ async function scanWallets() {
     }
   }
 }
+const panelGrid = $('panels');
+const panels = new Map([...panelGrid.children].map(panel => [panel.dataset.panel, panel]));
+const defaultOrder = [...panels.keys()];
+const defaultNarrow = ['daily', 'pools'];
+let arranging = false;
+let dragged;
+let order = Array.isArray(settings.layout?.order)
+  ? [...new Set([...settings.layout.order, ...defaultOrder])].filter(key => panels.has(key))
+  : [...defaultOrder];
+let narrow = new Set(Array.isArray(settings.layout?.narrow) ? settings.layout.narrow : defaultNarrow);
+const controls = new Map();
+
+function applyLayout() {
+  $('layout-tools').hidden = !arranging;
+  panelGrid.classList.toggle('arranging', arranging);
+  for (const [index, key] of order.entries()) {
+    const panel = panels.get(key);
+    panel.classList.toggle('narrow', narrow.has(key));
+    panelGrid.append(panel);
+    const tools = controls.get(key);
+    tools.group.hidden = !arranging;
+    tools.earlier.disabled = index === 0;
+    tools.later.disabled = index === order.length - 1;
+    tools.width.setAttribute('aria-pressed', String(narrow.has(key)));
+  }
+}
+
+function saveLayout() {
+  settings.layout = {order, narrow: [...narrow]};
+  save();
+  applyLayout();
+}
+
+function movePanel(key, target) {
+  order.splice(order.indexOf(key), 1);
+  order.splice(target, 0, key);
+  saveLayout();
+}
+
+for (const [key, panel] of panels) {
+  const group = element('div', undefined, 'panel-tools');
+  const control = (tag, icon, label) => {
+    const node = element(tag, icon, 'panel-control');
+    node.dataset.i18nLabel = label;
+    if (tag === 'button') node.type = 'button';
+    group.append(node);
+    return node;
+  };
+  const drag = control('span', '⠿', 'drag');
+  drag.draggable = true;
+  const earlier = control('button', '↑', 'earlier');
+  const later = control('button', '↓', 'later');
+  const width = control('button', '↔', 'width');
+  controls.set(key, {group, earlier, later, width});
+  panel.prepend(group);
+  earlier.onclick = () => {
+    movePanel(key, order.indexOf(key) - 1);
+    (earlier.disabled ? later : earlier).focus();
+  };
+  later.onclick = () => {
+    movePanel(key, order.indexOf(key) + 1);
+    (later.disabled ? earlier : later).focus();
+  };
+  width.onclick = () => {
+    if (narrow.has(key)) narrow.delete(key);
+    else narrow.add(key);
+    saveLayout();
+    width.focus();
+  };
+  drag.ondragstart = event => {
+    if (!arranging) return;
+    dragged = key;
+    event.dataTransfer.effectAllowed = 'move';
+    event.dataTransfer.setData('text/plain', key);
+  };
+  drag.ondragend = () => { dragged = undefined; };
+  drag.onpointerdown = event => {
+    if (arranging && event.pointerType !== 'mouse') {
+      drag.setPointerCapture(event.pointerId);
+      dragged = key;
+    }
+  };
+  drag.onpointerup = event => {
+    if (event.pointerType === 'mouse' || dragged !== key) return;
+    const target = document.elementFromPoint(event.clientX, event.clientY)?.closest('[data-panel]')?.dataset.panel;
+    if (target && target !== key) movePanel(key, order.indexOf(target));
+    dragged = undefined;
+  };
+  drag.onpointercancel = () => { dragged = undefined; };
+  panel.ondragover = event => {
+    if (arranging && dragged && dragged !== key) {
+      event.preventDefault();
+      event.dataTransfer.dropEffect = 'move';
+    }
+  };
+  panel.ondrop = event => {
+    if (!arranging || !dragged || dragged === key) return;
+    event.preventDefault();
+    movePanel(dragged, order.indexOf(key));
+    dragged = undefined;
+  };
+}
+$('arrange-layout').onclick = () => {
+  $('settings-dialog').close();
+  arranging = true;
+  applyLayout();
+  $('finish-layout').focus();
+};
+$('finish-layout').onclick = () => {
+  arranging = false;
+  applyLayout();
+  $('open-settings').focus();
+};
+$('reset-layout').onclick = () => {
+  order = [...defaultOrder];
+  narrow = new Set(defaultNarrow);
+  saveLayout();
+};
+applyLayout();
+
 function syncNav() {
   document.querySelectorAll('nav a').forEach(anchor => {
     if (anchor.hash === (location.hash || '#overzicht')) anchor.setAttribute('aria-current', 'location');
@@ -529,6 +709,17 @@ function syncNav() {
 }
 window.addEventListener('hashchange', syncNav);
 syncNav();
+$('language').replaceChildren(...Object.entries(languages).map(([code, name]) => new Option(name, code)));
+$('language').value = locale();
+$('open-settings').onclick = () => $('settings-dialog').showModal();
+$('language').onchange = () => {
+  settings.language = $('language').value;
+  save();
+  localize();
+  for (const error of document.querySelectorAll('[data-invalid]')) error.textContent = t('invalidWallet');
+  render();
+};
+localize();
 reset();
 void refreshWalletLicenses().then(() => {
   if (!pending && autoTimer === undefined) scheduleScan(0);

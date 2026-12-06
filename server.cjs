@@ -20,7 +20,7 @@ const rpcUrls = [
 const scanCheckpoints = new Map();
 const address = /^0x[0-9a-f]{40}$/i;
 const profilePath = process.env.DENET_POOL_PROFILES || join(packaged ? dirname(process.execPath) : __dirname, 'pool-profiles.json');
-const files = {'/': ['index.html', 'text/html'], '/style.css': ['style.css', 'text/css'], '/app.js': ['app.js', 'text/javascript'], '/units.js': ['units.js', 'text/javascript']};
+const files = {'/': ['index.html', 'text/html'], '/style.css': ['style.css', 'text/css'], '/app.js': ['app.js', 'text/javascript'], '/units.js': ['units.js', 'text/javascript'], '/i18n.js': ['i18n.js', 'text/javascript']};
 
 function logAmounts(data) {
   if (process.env.DENET_DIAGNOSTICS !== '1') return;

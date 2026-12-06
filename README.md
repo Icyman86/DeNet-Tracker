@@ -22,6 +22,14 @@ Alle bedragen blijven intern gehele basiseenheden. De interface toont
 maximaal 18 decimalen. Voor een positief, kleiner daggemiddelde toont ze
 `< 0,000000000000000001 TBY`.
 
+## Taal en dashboardindeling
+
+Nieuwe gebruikers voegen eerst hun eigen wallet toe. Eerder opgeslagen wallets
+blijven beschikbaar. Onder **Settings → Language** kies je de interfacetaal.
+Engels is standaard. Via **Arrange dashboard** kun je panelen slepen, met
+pijlknoppen verplaatsen en een halve of volle breedte geven. De taal en
+indeling worden per browser bewaard.
+
 ## Automatische updates en vergelijking
 
 Zolang het dashboard openstaat, scant de app standaard bij het openen en

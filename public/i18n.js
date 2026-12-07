@@ -11,6 +11,8 @@ nav|Navigation|Navigation|Navigation|Навигация|Navigatie|导航|ナビ�
 settings|Settings|Einstellungen|Paramètres|Настройки|Instellingen|设置|設定|Configuración
 subscanKey|Subscan API key (optional)|Subscan-API-Schlüssel (optional)|Clé API Subscan (facultative)|API-ключ Subscan (необязательно)|Subscan-API-sleutel (optioneel)|Subscan API 密钥（可选）|Subscan API キー（任意）|Clave API de Subscan (opcional)
 language|Language|Sprache|Langue|Язык|Taal|语言|言語|Idioma
+unlockLayout|Unlock panel positions|Panelpositionen entsperren|Déverrouiller les panneaux|Разблокировать панели|Paneelposities ontgrendelen|解锁面板位置|パネル位置のロックを解除|Desbloquear paneles
+lockLayout|Lock panel positions|Panelpositionen sperren|Verrouiller les panneaux|Закрепить панели|Paneelposities vergrendelen|锁定面板位置|パネル位置をロック|Bloquear paneles
 layout|Arrange dashboard|Dashboard anordnen|Organiser le tableau de bord|Настроить панели|Dashboard indelen|排列仪表板|ダッシュボードを並べ替え|Organizar paneles
 layoutHelp|Drag panels or use the arrow buttons to reorder them. Use the width button to change their size.|Ziehe die Bereiche oder verschiebe sie mit den Pfeiltasten. Die Breitentaste ändert ihre Größe.|Faites glisser les panneaux ou utilisez les flèches pour les déplacer. Le bouton de largeur change leur taille.|Перетаскивайте панели или перемещайте их кнопками со стрелками. Кнопка ширины меняет размер.|Versleep panelen of verplaats ze met de pijltjes. Met de breedteknop wijzig je hun grootte.|拖动面板或用箭头按钮调整顺序。用宽度按钮调整大小。|パネルをドラッグするか矢印ボタンで移動します。幅ボタンでサイズを変えられます。|Arrastra los paneles o usa las flechas para moverlos. El botón de ancho cambia su tamaño.
 resetLayout|Reset layout|Layout zurücksetzen|Réinitialiser la disposition|Сбросить расположение|Indeling herstellen|重置布局|配置をリセット|Restablecer diseño

@@ -393,6 +393,7 @@ function render() {
     applyLayout();
   }
   $('arrange-layout').hidden = onboarding;
+  lock.hidden = onboarding || !desktop;
   if (onboarding) return;
   renderScanStatus();
   renderRankings();
@@ -751,12 +752,48 @@ let order = Array.isArray(settings.layout?.order)
 let narrow = new Set(Array.isArray(settings.layout?.narrow) ? settings.layout.narrow : defaultNarrow);
 const controls = new Map();
 
+const lock = $('layout-lock');
+const desktop = location.hostname !== 'appassets.androidplatform.net';
+document.body.classList.toggle('desktop-layout', desktop);
+let positions = {...settings.layout?.positions};
+const preview = element('div', undefined, 'drop-preview');
+preview.hidden = true;
+document.body.append(preview);
+
+function panelPosition(key) {
+  const pos = positions[key];
+  const span = [3, 6, 12].includes(pos?.span) ? pos.span : narrow.has(key) ? 6 : 12;
+  const col = Number.isInteger(pos?.col) ? Math.max(1, Math.min(13 - span, pos.col)) : null;
+  return {span, col};
+}
+
+function updateLock() {
+  const action = arranging ? 'lockLayout' : 'unlockLayout';
+  lock.title = t(action);
+  lock.setAttribute('aria-label', lock.title);
+  lock.textContent = arranging ? '🔓' : '🔒';
+}
+lock.onclick = () => {
+  arranging = !arranging;
+  applyLayout();
+};
+
 function applyLayout() {
+  updateLock();
+  dragged = undefined;
+  preview.hidden = true;
   $('layout-tools').hidden = !arranging;
   panelGrid.classList.toggle('arranging', arranging);
   for (const [index, key] of order.entries()) {
     const panel = panels.get(key);
     panel.classList.toggle('narrow', narrow.has(key));
+    if (desktop) {
+      const {col, span} = panelPosition(key);
+      panel.style.setProperty('--wide-track', (col || 'auto') + ' / span ' + span);
+      // A quarter-width panel needs at least half the grid on medium screens.
+      panel.style.setProperty('--medium-track', span === 12 ? '1 / -1' :
+        (col ? (col > 4 ? 2 : 1) : 'auto') + ' / span 1');
+    }
     panelGrid.append(panel);
     const tools = controls.get(key);
     tools.group.hidden = !arranging;
@@ -767,7 +804,7 @@ function applyLayout() {
 }
 
 function saveLayout() {
-  settings.layout = {order, narrow: [...narrow]};
+  settings.layout = {order, narrow: [...narrow], positions};
   save();
   applyLayout();
 }
@@ -803,7 +840,13 @@ for (const [key, panel] of panels) {
     (later.disabled ? earlier : later).focus();
   };
   width.onclick = () => {
-    if (narrow.has(key)) narrow.delete(key);
+    if (desktop) {
+      const current = panelPosition(key);
+      const span = current.span === 12 ? 6 : current.span === 6 ? 3 : 12;
+      positions[key] = {span, col: current.col && Math.min(current.col, 13 - span)};
+      if (span < 12) narrow.add(key);
+      else narrow.delete(key);
+    } else if (narrow.has(key)) narrow.delete(key);
     else narrow.add(key);
     saveLayout();
     width.focus();
@@ -814,7 +857,7 @@ for (const [key, panel] of panels) {
     event.dataTransfer.effectAllowed = 'move';
     event.dataTransfer.setData('text/plain', key);
   };
-  drag.ondragend = () => { dragged = undefined; };
+  drag.ondragend = () => { dragged = undefined; preview.hidden = true; };
   drag.onpointerdown = event => {
     if (arranging && event.pointerType !== 'mouse') {
       drag.setPointerCapture(event.pointerId);
@@ -827,20 +870,72 @@ for (const [key, panel] of panels) {
     if (target && target !== key) movePanel(key, order.indexOf(target));
     dragged = undefined;
   };
-  drag.onpointercancel = () => { dragged = undefined; };
+  drag.onpointercancel = event => { if (event.pointerType !== 'mouse') dragged = undefined; };
   panel.ondragover = event => {
-    if (arranging && dragged && dragged !== key) {
+    if (!desktop && arranging && dragged && dragged !== key) {
       event.preventDefault();
       event.dataTransfer.dropEffect = 'move';
     }
   };
   panel.ondrop = event => {
-    if (!arranging || !dragged || dragged === key) return;
+    if (desktop || !arranging || !dragged || dragged === key) return;
     event.preventDefault();
     movePanel(dragged, order.indexOf(key));
     dragged = undefined;
   };
 }
+// Keep the twelve-column placement as the desktop preference. Responsive
+// tracks are a projection of that preference and never write to storage.
+function dropLocation(event) {
+  const rect = panelGrid.getBoundingClientRect();
+  const columns = getComputedStyle(panelGrid).gridTemplateColumns.split(' ').length;
+  const x = Math.max(0, Math.min(1, (event.clientX - rect.left) / rect.width));
+  const old = panelPosition(dragged);
+  const position = {...old};
+  if (columns > 1) {
+    if (old.span === 12 && (x < 0.35 || x > 0.65)) position.span = 6;
+    position.col = Math.max(1, Math.min(13 - position.span, Math.round(12 * x - position.span / 2) + 1));
+  }
+  const span = columns === 12 ? position.span : columns === 2 && position.span !== 12 ? 1 : columns;
+  const col = columns === 12 ? position.col : columns === 2 && span === 1 && position.col > 4 ? 2 : 1;
+  const gap = parseFloat(getComputedStyle(panelGrid).columnGap);
+  const unit = (rect.width + gap) / columns;
+  const left = rect.left + (col - 1) * unit;
+  // Resolve the row even over an empty track or the whitespace below a short panel.
+  const remaining = order.filter(key => key !== dragged);
+  const index = remaining.findIndex(key => {
+    const box = panels.get(key).getBoundingClientRect();
+    if (event.clientY < box.top) return true;
+    if (event.clientY > box.bottom) return false;
+    if (left + 1 < box.left) return true;
+    if (left >= box.right) return false;
+    return event.clientY < box.top + box.height / 2;
+  });
+  return {position, index: index < 0 ? remaining.length : index, left, width: unit * span - gap};
+}
+
+panelGrid.ondragover = event => {
+  if (!desktop || !arranging || !dragged) return;
+  event.preventDefault();
+  event.dataTransfer.dropEffect = 'move';
+  const drop = dropLocation(event);
+  preview.hidden = false;
+  Object.assign(preview.style, {left: drop.left + 'px', top: event.clientY + 'px', width: drop.width + 'px'});
+};
+panelGrid.ondragleave = event => {
+  if (!panelGrid.contains(event.relatedTarget)) preview.hidden = true;
+};
+panelGrid.ondrop = event => {
+  if (!desktop || !arranging || !dragged) return;
+  event.preventDefault();
+  const key = dragged;
+  const {position, index} = dropLocation(event);
+  positions[key] = position;
+  if (position.span < 12) narrow.add(key);
+  else narrow.delete(key);
+  movePanel(key, index);
+};
+
 $('arrange-layout').onclick = () => {
   $('settings-dialog').close();
   arranging = true;
@@ -850,11 +945,12 @@ $('arrange-layout').onclick = () => {
 $('finish-layout').onclick = () => {
   arranging = false;
   applyLayout();
-  $('open-settings').focus();
+  (desktop ? lock : $('open-settings')).focus();
 };
 $('reset-layout').onclick = () => {
   order = [...defaultOrder];
   narrow = new Set(defaultNarrow);
+  positions = {};
   saveLayout();
 };
 applyLayout();
@@ -877,6 +973,7 @@ $('language').onchange = () => {
   settings.language = $('language').value;
   save();
   localize();
+  updateLock();
   for (const error of document.querySelectorAll('[data-invalid]')) error.textContent = t('invalidWallet');
   render();
 };

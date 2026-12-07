@@ -61,9 +61,12 @@ niet mee in de score en toont de bereikbaarheid vanaf die computer.
 
 Nieuwe gebruikers voegen eerst hun eigen wallet toe. Eerder opgeslagen wallets
 blijven beschikbaar. Onder **Settings → Language** kies je de interfacetaal.
-Engels is standaard. Via **Arrange dashboard** kun je panelen slepen, met
-pijlknoppen verplaatsen en een halve of volle breedte geven. De taal en
-indeling worden per browser bewaard.
+Engels is standaard. Klik op de pc op het slot linksboven en sleep een paneel
+aan de greep naar de gewenste rij en kolom. Met ↔ wissel je tussen volle,
+halve en kwartbreedte. Klik opnieuw op het slot om de indeling vast te zetten.
+Een smaller venster herschikt de panelen tijdelijk. Bij verbreden keren ze
+terug naar de opgeslagen posities. Taal en indeling worden per browser bewaard.
+Via **Arrange dashboard** blijven de indelingsknoppen ook bereikbaar.
 
 ## Automatische updates en vergelijking
 

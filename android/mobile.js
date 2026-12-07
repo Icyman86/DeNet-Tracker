@@ -3,20 +3,22 @@ import api from '../api.cjs';
 const transport = window.fetch.bind(window);
 const keyName = 'denet-subscan-key';
 let handleApi = api.createApi({apiKey: localStorage.getItem(keyName)});
-const input = document.createElement('input');
-input.type = 'password';
-input.autocomplete = 'off';
-input.value = localStorage.getItem(keyName) || '';
-input.addEventListener('change', () => {
-  const apiKey = input.value.trim();
-  localStorage.setItem(keyName, apiKey);
-  handleApi = api.createApi({apiKey});
-});
-const label = document.createElement('label');
-const caption = document.createElement('span');
-caption.dataset.i18n = 'subscanKey';
-label.append(caption, input);
-document.querySelector('#settings-dialog form').before(label);
+if (document.querySelector('#settings-dialog')) {
+  const input = document.createElement('input');
+  input.type = 'password';
+  input.autocomplete = 'off';
+  input.value = localStorage.getItem(keyName) || '';
+  input.addEventListener('change', () => {
+    const apiKey = input.value.trim();
+    localStorage.setItem(keyName, apiKey);
+    handleApi = api.createApi({apiKey});
+  });
+  const label = document.createElement('label');
+  const caption = document.createElement('span');
+  caption.dataset.i18n = 'subscanKey';
+  label.append(caption, input);
+  document.querySelector('#settings-dialog form').before(label);
+}
 
 // Android's WebView resource interceptor exposes GET headers but no POST body.
 // The native transport forwards these read requests only to known HTTPS APIs.

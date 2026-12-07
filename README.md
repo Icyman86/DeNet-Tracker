@@ -217,6 +217,23 @@ Gebruik Node.js 24 of nieuwer, voer `npm start` uit en open
 http://localhost:3000. `npm test` voert de lokale fixtures zonder internet uit.
 De normale app en de tests gebruiken alleen ingebouwde Node.js-modules.
 
+## Transacties en dagelijkse rankings
+
+Transactions toont betalingen waarvoor alle historisch gekoppelde licentie-ID’s
+voorkomen in de eigendomsinventaris van de geselecteerde wallets. Een gedeelde
+betaling verschijnt één keer. Walletontvangsten en saldo behouden hun eigen
+totalen. Bij Input staat de methode uit de eerste vier bytes van de aanroep.
+De zes protocolnamen komen uit het aangeleverde overzicht. Een batchaanroep
+kan meerdere interne handelingen bevatten. Poolstatistieken tonen aantallen
+per selector wanneer Subscan deze meelevert.
+
+Rankings bewaart per UTC-dag één meting in de lokale IndexedDB. De datumkeuze
+toont het toenmalige algemene en poolklassement. Ontbrekende dagen worden
+niet met de huidige stand ingevuld. Het Windows-dashboard controleert dit
+zolang het geopend is. Android plant daarnaast een achtergrondtaak zodra de
+app na installatie is geopend. Android bepaalt het uitvoermoment en vereist
+netwerkverbinding. Het wissen van de app- of browsergegevens wist het log.
+
 ## Android
 
 [Download de zelfstandige Android-APK](downloads/DeNet-Tracker-Android.apk)

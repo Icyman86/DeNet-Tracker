@@ -55,6 +55,7 @@
     <div class="head"><div><h2 data-i18n="rankings">Rankings</h2><p data-i18n="rankingMethod">Score out of 100: proof recency (60 points over 24 hours) and penalty (40 points, minus 4 per penalty point).</p></div>
       <button id="refresh-ranking" data-i18n="loadRankings">Load rankings</button></div>
     <div class="ranking-filters">
+      <select id="ranking-day" data-i18n-label="rankingDay"></select>
       <select id="ranking-pool" data-i18n-label="rankingScope" aria-label="Ranking scope"></select>
       <label class="auto-scan"><input type="checkbox" id="ranking-mine"> <span data-i18n="myLicenses">My licenses only</span></label>
     </div>
@@ -77,7 +78,7 @@
     <div class="table-wrap"><table><thead><tr><th data-i18n="licenseId">License ID</th><th data-i18n="status">Status</th><th data-i18n="storage">Proven storage</th><th data-i18n="currentPool">Current pool</th><th data-i18n="penalty">Penalty</th><th data-i18n="activation">Activation date</th><th data-i18n="owner">Owner</th><th data-i18n="rewardAddress">Reward address</th><th data-i18n="payments">Payments</th><th data-i18n="assignedTby">Attributed TBY</th></tr></thead><tbody id="license-rows"></tbody></table></div>
   </section>
   <section class="panel" id="transacties" data-panel="transactions">
-    <div class="head"><div><h2 data-i18n="transactions">Transactions</h2><p data-i18n="transactionHint">Incoming TBY transfers for the selected wallets</p></div></div>
+    <div class="head"><div><h2 data-i18n="transactions">Transactions</h2><p data-i18n="transactionHint">Verified payments to licenses owned by the selected wallets</p></div></div>
     <div class="table-wrap"><table><thead><tr><th data-i18n="dateTime">Date and time (UTC)</th><th data-i18n="poolOrSender">Pool or sender</th><th data-i18n="rewardAddress">Reward address</th><th data-i18n="license">License</th><th data-i18n="status">Status</th><th data-i18n="logIndex">Log index</th><th data-i18n="transaction">Transaction</th><th data-i18n="amount">Amount</th></tr></thead><tbody id="rows"></tbody></table></div>
   </section>
   <section class="panel" id="wallets" data-panel="wallets">

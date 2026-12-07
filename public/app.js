@@ -1,3 +1,4 @@
+import {licensePayments, describeInput, recordRanking, rankingStore} from './activity.js';
 import {languages, translate} from './i18n.js';
 import {expectedTbyRaw, formatUnits, usdPerTby} from './units.js';
 
@@ -245,7 +246,8 @@ function renderRankings() {
     new Option(t('pool', {id: pool.id}), String(pool.id))));
   selector.value = selected;
   $('refresh-ranking').textContent = t(rankings ? 'refreshRankings' : 'loadRankings');
-  $('refresh-ranking').disabled = rankingLoading;
+  $('refresh-ranking').disabled = rankingLoading || recordedDay === todayUtc();
+  $('ranking-day').disabled = rankingLoading;
   const status = [];
   if (rankingLoading) status.push(t('loadingRankings'));
   if (rankingError) status.push(t('rankingFailed'), providerMessage(rankingError));
@@ -261,9 +263,15 @@ function renderRankings() {
   }
   $('ranking-status').textContent = status.join(' ');
   const sample = poolSamples.get(selected);
-  $('ranking-transactions').textContent = selected ? t({
+  $('ranking-transactions').textContent = selected && historySelect.value === todayUtc() ? t({
     loading: 'poolTxLoading', noKey: 'poolTxKey', sample: 'poolTxSample', failed: 'poolTxUnavailable'
   }[sample?.state] ?? 'poolTxLoading', sample) : '';
+
+  if (selected && historySelect.value === todayUtc() && sample?.methodCounts) {
+    for (const [selector, count] of Object.entries(sample.methodCounts)) {
+      $('ranking-transactions').textContent += ' · ' + t(describeInput(selector).key) + ' (' + selector + ') × ' + count;
+    }
+  }
 
   const mine = new Set(settings.wallets.flatMap(wallet =>
     licenseInventories.get(wallet.address)?.data?.licenses.map(license => license.id) ?? []));
@@ -293,7 +301,7 @@ function renderRankings() {
 
 async function refreshPoolSample() {
   const pool = $('ranking-pool').value;
-  if (!pool || poolSamples.has(pool)) return;
+  if (historySelect.value !== todayUtc() || !pool || poolSamples.has(pool)) return;
   poolSamples.set(pool, {state: 'loading'});
   renderRankings();
   try {
@@ -307,16 +315,34 @@ async function refreshPoolSample() {
   }
 }
 
+const historySelect = $('ranking-day');
+let recordedDay = '';
+const todayUtc = () => new Date().toISOString().slice(0, 10);
+
 async function refreshRankings() {
-  if (rankingLoading || !settings.wallets.length) return;
+  if (rankingLoading || demo || !settings.wallets.length || document.hidden) return;
+  const day = todayUtc();
+  if (recordedDay === day) return;
   rankingLoading = true;
   rankingError = undefined;
   renderRankings();
   try {
-    const response = await fetch('/api/rankings');
-    const data = await response.json();
-    if (!response.ok) throw new Error(data.error);
-    rankings = data;
+    let days = await rankingStore(store => store.getAllKeys());
+    if (!days.includes(day)) {
+      if (!historySelect.options.length && days.length) {
+        historySelect.replaceChildren(...days.toReversed().map(date => new Option(date + ' UTC', date)));
+        rankings = await rankingStore(store => store.get(historySelect.value));
+        renderRankings();
+      }
+      await recordRanking(day);
+      days = await rankingStore(store => store.getAllKeys());
+    }
+    const selected = historySelect.value;
+    const wasLatest = !selected || selected === historySelect.options[0]?.value;
+    historySelect.replaceChildren(...days.reverse().map(date => new Option(date + ' UTC', date)));
+    historySelect.value = wasLatest ? day : selected;
+    rankings = await rankingStore(store => store.get(historySelect.value));
+    recordedDay = day;
     poolSamples.clear();
   } catch (error) {
     rankingError = error;
@@ -327,7 +353,18 @@ async function refreshRankings() {
   }
 }
 
+historySelect.onchange = async () => {
+  const day = historySelect.value;
+  const record = await rankingStore(store => store.get(day));
+  if (day !== historySelect.value) return;
+  rankings = record;
+  rankingPage = 0;
+  renderRankings();
+  void refreshPoolSample();
+};
 $('refresh-ranking').onclick = refreshRankings;
+setInterval(refreshRankings, 5 * 60 * 1000);
+document.addEventListener('visibilitychange', refreshRankings);
 $('ranking-pool').onchange = () => {
   rankingPage = 0;
   renderRankings();
@@ -483,8 +520,11 @@ function render() {
 
   const table = $('rows');
   table.replaceChildren();
-  if (!rows.length) emptyRow(table, data ? t('noReceipts') : t('awaitScan'), 8);
-  for (const row of [...rows].sort((a, b) => b.date.localeCompare(a.date))) {
+  const owned = inventories.flatMap(({wallet, entry}) => entry?.data?.licenses ??
+    data?.storageInventories?.find(inventory => inventory.licenses?.some(item => item.wallet === wallet.address))?.licenses ?? []);
+  const payments = licensePayments(rows, demo ? licenses : owned);
+  if (!payments.length) emptyRow(table, data ? t('noReceipts') : t('awaitScan'), 8);
+  for (const row of payments.sort((a, b) => b.date.localeCompare(a.date))) {
     const controls = element('span');
     if (row.hash) {
       const input = element('button', t('input'), 'input-button');
@@ -522,7 +562,8 @@ async function showInput(row, data) {
       pools.textContent = t('poolCandidates', {ids: transaction.poolCandidates.join(', ')});
       pools.hidden = false;
     }
-    $('transaction-input').textContent = transaction.input || t('noInput');
+    const method = describeInput(transaction.input);
+    $('transaction-input').textContent = (method ? t(method.key) + ' · ' + method.selector + '\n' : '') + (transaction.input || t('noInput'));
   } catch (error) {
     if (dialog.dataset.hash === hash) $('transaction-input').textContent = t('inputFailed') + ' ' + providerMessage(error);
   }
@@ -619,6 +660,7 @@ function addEntry(type, labelInput, addressInput, errorNode) {
     demo = false;
     reset();
   } else render();
+  if (type === 'wallets') void refreshRankings();
   if (type === 'wallets') void refreshLicenses(address).then(() => {
     if (!pending) scheduleScan(0);
   });
@@ -840,6 +882,7 @@ $('language').onchange = () => {
 };
 localize();
 reset();
+void refreshRankings();
 void refreshWalletLicenses().then(() => {
   if (!pending && autoTimer === undefined) scheduleScan(0);
 });

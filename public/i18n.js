@@ -74,7 +74,17 @@ rewardAddress|Reward address|Belohnungsadresse|Adresse de récompenses|Адре�
 payments|Payments|Zahlungen|Paiements|Выплаты|Betalingen|付款|支払い|Pagos
 assignedTby|Attributed TBY|Zugeordnete TBY|TBY attribués|Отнесённые TBY|Toegewezen TBY|已归属的 TBY|帰属済み TBY|TBY atribuidos
 transactions|Transactions|Transaktionen|Transactions|Транзакции|Transacties|交易|取引|Transacciones
-transactionHint|Incoming TBY transfers for the selected wallets|Eingehende TBY-Transfers der ausgewählten Wallets|Transferts TBY entrants des portefeuilles sélectionnés|Входящие переводы TBY выбранных кошельков|Inkomende TBY-transfers van de geselecteerde wallets|所选钱包的 TBY 转入记录|選択したウォレットの TBY 入金|Transferencias entrantes de TBY de las carteras seleccionadas
+transactionHint|Verified payments to licenses owned by the selected wallets|Verifizierte Zahlungen an Lizenzen der ausgewählten Wallets|Paiements vérifiés des licences des portefeuilles sélectionnés|Подтверждённые выплаты по лицензиям выбранных кошельков|Geverifieerde betalingen voor licenties van de geselecteerde wallets|所选钱包持有的许可证的已核实付款|選択したウォレットが保有するライセンスへの確認済み支払い|Pagos verificados de licencias de las carteras seleccionadas
+rankingDay|Ranking history (UTC)|Rangverlauf (UTC)|Historique du classement (UTC)|История рейтинга (UTC)|Rankinggeschiedenis (UTC)|排名历史 (UTC)|ランキング履歴 (UTC)|Historial de clasificación (UTC)
+joinPool|Join node pool|Node-Pool beitreten|Rejoindre le pool|Вступление в пул|Toetreden tot nodepool|加入节点池|ノードプール参加|Unirse al pool
+confirmReach|Confirm node reachability|Erreichbarkeit bestätigen|Confirmer la joignabilité|Подтверждение доступности узла|Bereikbaarheid node bevestigen|确认节点可达性|ノードの疎通確認|Confirmar accesibilidad del nodo
+nodeSnapshot|Node snapshot|Node-Snapshot|Instantané du nœud|Снимок узла|Nodesnapshot|节点快照|ノードのスナップショット|Instantánea del nodo
+userSnapshot|User snapshot|Benutzer-Snapshot|Instantané utilisateur|Снимок пользователя|Gebruikerssnapshot|用户快照|ユーザーのスナップショット|Instantánea del usuario
+networkStorage|Confirm storage (network)|Speicher bestätigen (Netzwerk)|Confirmer le stockage (réseau)|Подтверждение хранения (сеть)|Opslag bevestigen (netwerk)|确认存储（网络）|ストレージ確認（ネットワーク）|Confirmar almacenamiento (red)
+userStorage|Confirm storage (user)|Speicher bestätigen (Benutzer)|Confirmer le stockage (utilisateur)|Подтверждение хранения (пользователь)|Opslag bevestigen (gebruiker)|确认存储（用户）|ストレージ確認（ユーザー）|Confirmar almacenamiento (usuario)
+batchCall|Batch call|Sammelaufruf|Appel groupé|Пакетный вызов|Batchaanroep|批量调用|一括呼び出し|Llamada por lotes
+tokenTransfer|Token transfer|Tokenübertragung|Transfert de jetons|Перевод токенов|Tokenoverdracht|代币转账|トークン送金|Transferencia de tokens
+unknownMethod|Unknown method|Unbekannte Methode|Méthode inconnue|Неизвестный метод|Onbekende methode|未知方法|不明なメソッド|Método desconocido
 dateTime|Date and time (UTC)|Datum und Uhrzeit (UTC)|Date et heure (UTC)|Дата и время (UTC)|Datum en tijd (UTC)|日期与时间 (UTC)|日時 (UTC)|Fecha y hora (UTC)
 poolOrSender|Pool or sender|Pool oder Absender|Pool ou émetteur|Пул или отправитель|Pool of afzender|矿池或发送方|プールまたは送信元|Pool o remitente
 logIndex|Log index|Log-Index|Indice du log|Индекс лога|Logindex|日志索引|ログインデックス|Índice del registro
@@ -127,7 +137,7 @@ noLicenses|No DeNet licenses in this selection.|Keine DeNet-Lizenzen in dieser A
 awaitLicenses|Licenses are not available yet.|Lizenzen sind noch nicht verfügbar.|Licences en attente.|Лицензии пока недоступны.|Licenties nog niet beschikbaar.|许可证暂不可用。|ライセンスはまだ利用できません。|Licencias aún no disponibles.
 active|Active|Aktiv|Active|Активна|Actief|有效|稼働中|Activa
 inactive|Inactive|Inaktiv|Inactive|Неактивна|Inactief|无效|停止中|Inactiva
-noReceipts|No receipts in this selection.|Keine Eingänge in dieser Auswahl.|Aucune réception dans cette sélection.|В этой выборке нет поступлений.|Geen ontvangsten voor deze selectie.|所选范围内无收款。|選択範囲に受取はありません。|No hay ingresos en esta selección.
+noReceipts|No verified license payments in this selection.|Keine verifizierten Lizenzzahlungen in dieser Auswahl.|Aucun paiement de licence vérifié pour cette sélection.|Нет подтверждённых выплат по выбранным лицензиям.|Geen betalingen met een bewezen licentiekoppeling in deze selectie.|所选范围内无已核实的许可证付款。|選択範囲に確認済みのライセンス支払いはありません。|No hay pagos de licencia verificados en esta selección.
 awaitScan|No scan results yet.|Noch keine Scanergebnisse.|Aucun résultat pour le moment.|Результатов проверки пока нет.|Nog geen scanresultaten.|暂无扫描结果。|スキャン結果はまだありません。|Aún no hay resultados.
 txDetails|TBY contract {contract} · raw value {raw} · decimals {decimals} · log index {index}|TBY-Vertrag {contract} · Rohwert {raw} · Dezimalstellen {decimals} · Log-Index {index}|Contrat TBY {contract} · valeur brute {raw} · décimales {decimals} · indice {index}|Контракт TBY {contract} · исходное значение {raw} · знаков {decimals} · индекс лога {index}|TBY-contract {contract} · ruwe waarde {raw} · decimalen {decimals} · logindex {index}|TBY 合约 {contract} · 原始值 {raw} · 小数位 {decimals} · 日志索引 {index}|TBY コントラクト {contract} · 生の値 {raw} · 小数桁 {decimals} · ログインデックス {index}|Contrato TBY {contract} · valor bruto {raw} · decimales {decimals} · índice {index}
 loadingInput|Loading transaction input…|Transaktionseingabe wird geladen…|Chargement des données de transaction…|Загрузка данных транзакции…|Input ophalen…|正在加载交易输入…|取引入力を読み込み中…|Cargando datos de transacción…

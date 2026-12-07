@@ -125,6 +125,7 @@ async function readPoolTransactions(pool, apiKey, signal, fetcher = fetch) {
     throw new Error('Invalid Subscan transaction response');
   }
   const transactions = new Map();
+  const methods = new Map();
   for (const tx of data.list ?? []) {
     if (!/^0x[0-9a-f]{64}$/i.test(tx.hash) || typeof tx.success !== 'boolean' || typeof tx.to !== 'string') {
       throw new Error('Invalid Subscan transaction');
@@ -132,9 +133,14 @@ async function readPoolTransactions(pool, apiKey, signal, fetcher = fetch) {
     if (tx.to.toLowerCase() !== pool) continue;
     const hash = tx.hash.toLowerCase();
     if (transactions.has(hash) && transactions.get(hash) !== tx.success) throw new Error('Conflicting transaction status');
+    const signature = [tx.method_id, tx.input_data, tx.input].find(value =>
+      typeof value === 'string' && /^0x[0-9a-f]{8}(?:[0-9a-f]{2})*$/i.test(value));
+    if (signature) methods.set(hash, signature.slice(0, 10).toLowerCase());
     transactions.set(hash, tx.success);
   }
-  return {state: 'sample', total: transactions.size, failed: [...transactions.values()].filter(success => !success).length};
+  const methodCounts = {};
+  for (const selector of methods.values()) methodCounts[selector] = (methodCounts[selector] ?? 0) + 1;
+  return {state: 'sample', methodCounts, total: transactions.size, failed: [...transactions.values()].filter(success => !success).length};
 }
 
 module.exports = {readRankings, rankNodes, qualityScore, decodeChallenge, readPoolTransactions};

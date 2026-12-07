@@ -63,7 +63,7 @@ function createApi({extraRpcs = [], apiKey, loadProfiles = verifiedProfiles,
   const poolSamples = new Map();
 
   async function loadRanking(signal) {
-    if (rankingSnapshot && Date.now() - Date.parse(rankingSnapshot.scannedAt) < 120000) return rankingSnapshot;
+    if (rankingSnapshot && rankingSnapshot.scannedAt.slice(0, 10) === new Date().toISOString().slice(0, 10)) return rankingSnapshot;
     const data = await withRpcFallback(rankingRpcs, async (rpc, provider) => ({
       ...await readRankings(rpc), provider
     }), {signal});
@@ -85,7 +85,17 @@ function createApi({extraRpcs = [], apiKey, loadProfiles = verifiedProfiles,
     }
     if (url.pathname === '/api/pool-transactions') {
       const id = url.searchParams.get('pool');
-      const pool = rankingSnapshot?.pools.find(pool => String(pool.id) === id);
+      let pool = rankingSnapshot?.pools.find(pool => String(pool.id) === id);
+      if (!pool && !rankingSnapshot && /^[1-9]\d{0,2}$/.test(id)) {
+        const {manager, encode} = require('./tracker.cjs');
+        try {
+          const raw = await withRpcFallback(rankingRpcs, async rpc => {
+            if (await rpc('eth_chainId') !== '0xd0a') throw new Error('Unexpected chain');
+            return rpc('eth_call', [{to: manager, data: '0xed3c62f5' + encode(id)}, 'finalized']);
+          }, rpcOptions);
+          if (/^0x0{24}[0-9a-f]{40}$/i.test(raw) && BigInt(raw)) pool = {address: '0x' + raw.slice(-40).toLowerCase()};
+        } catch (error) { return send(502, {error: error.message}); }
+      }
       if (!pool) return send(404, {error: 'Pool unavailable'});
       const saved = poolSamples.get(pool.address);
       if (saved && Date.now() - saved.time < 120000) return send(200, saved.data);

@@ -45,7 +45,7 @@ test('counts distinct direct pool transactions and treats absent credentials sep
   const address = '0x' + 'a'.repeat(40);
   const hash = n => '0x' + word(n);
   const signal = new AbortController().signal;
-  const fail = {hash: hash(2), to: address, success: false};
+  const fail = {method_id: '0x8929ed2f', hash: hash(2), to: address, success: false};
   const fetcher = async (_url, options) => {
     assert.deepEqual(JSON.parse(options.body), {contract: address, page: 0, row: 100});
     return Response.json({code: 0, data: {count: 4, list: [
@@ -53,6 +53,6 @@ test('counts distinct direct pool transactions and treats absent credentials sep
       {hash: hash(3), to: '0x' + 'b'.repeat(40), success: false}
     ]}});
   };
-  assert.deepEqual(await readPoolTransactions(address, 'fixture', signal, fetcher), {state: 'sample', total: 2, failed: 1});
+  assert.deepEqual(await readPoolTransactions(address, 'fixture', signal, fetcher), {state: 'sample', methodCounts: {'0x8929ed2f': 1}, total: 2, failed: 1});
   assert.deepEqual(await readPoolTransactions(address, undefined, signal), {state: 'noKey'});
 });

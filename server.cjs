@@ -12,7 +12,7 @@ const host = packaged ? '127.0.0.1' : process.env.HOST || '127.0.0.1';
 const port = Number(process.env.PORT || 3000);
 
 const profilePath = process.env.DENET_POOL_PROFILES || join(packaged ? dirname(process.execPath) : __dirname, 'pool-profiles.json');
-const files = {'/': ['index.html', 'text/html'], '/style.css': ['style.css', 'text/css'], '/app.js': ['app.js', 'text/javascript'], '/units.js': ['units.js', 'text/javascript'], '/i18n.js': ['i18n.js', 'text/javascript']};
+const files = {'/activity.js': ['activity.js', 'text/javascript'], '/': ['index.html', 'text/html'], '/style.css': ['style.css', 'text/css'], '/app.js': ['app.js', 'text/javascript'], '/units.js': ['units.js', 'text/javascript'], '/i18n.js': ['i18n.js', 'text/javascript']};
 
 function logAmounts(data) {
   if (process.env.DENET_DIAGNOSTICS !== '1') return;

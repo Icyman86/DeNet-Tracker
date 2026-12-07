@@ -57,13 +57,17 @@
       <button id="refresh-ranking" data-i18n="loadRankings">Load rankings</button></div>
     <div class="ranking-filters">
       <select id="ranking-day" data-i18n-label="rankingDay"></select>
+      <select id="history-window" data-i18n-label="period"><option value="1">1 d</option><option value="3">3 d</option><option value="7">7 d</option><option value="30" selected>30 d</option></select>
+      <select id="history-sort" data-i18n-label="sortHistory"><option value="" data-i18n="globalRank"></option><option value="failed" data-i18n="failedTx"></option><option value="attempts" data-i18n="snapshotTx"></option><option value="successRate" data-i18n="snapshotSuccess"></option><option value="penalties" data-i18n="penaltyGains"></option><option value="proofs" data-i18n="proofChanges"></option></select>
+      <button id="history-direction" type="button" data-i18n-label="sortHistory">↓</button>
       <select id="ranking-pool" data-i18n-label="rankingScope" aria-label="Ranking scope"></select>
       <label class="auto-scan"><input type="checkbox" id="ranking-mine"> <span data-i18n="myLicenses">My licenses only</span></label>
     </div>
     <p id="ranking-status" class="empty" role="status"></p>
+    <p id="history-progress" class="empty"></p>
     <p id="ranking-transactions" class="empty" role="status"></p>
     <div class="table-wrap">
-      <table><thead><tr><th data-i18n="globalRank">Overall rank</th><th data-i18n="poolRank">Pool rank</th><th data-i18n="pools">Pools</th><th data-i18n="licenseId">License ID</th><th data-i18n="quality">Score</th><th data-i18n="lastProof">Last proof</th><th data-i18n="penalty">Penalty</th><th data-i18n="storage">Proven storage</th><th data-i18n="reachable">TCP reachability</th></tr></thead><tbody id="ranking-rows"></tbody></table>
+      <table><thead><tr><th data-i18n="globalRank">Overall rank</th><th data-i18n="poolRank">Pool rank</th><th data-i18n="pools">Pools</th><th data-i18n="licenseId">License ID</th><th data-i18n="quality">Score</th><th data-i18n="snapshotTx"></th><th data-i18n="failedTx"></th><th data-i18n="snapshotSuccess"></th><th data-i18n="penaltyGains"></th><th data-i18n="proofChanges"></th><th data-i18n="lastProof">Last proof</th><th data-i18n="penalty">Penalty</th><th data-i18n="storage">Proven storage</th><th data-i18n="reachable">TCP reachability</th></tr></thead><tbody id="ranking-rows"></tbody></table>
     </div>
     <div class="ranking-filters">
       <button id="ranking-prev" type="button" data-i18n="previousPage">Previous</button>

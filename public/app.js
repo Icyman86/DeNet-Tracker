@@ -1,3 +1,4 @@
+import {collectHistory, historyValue} from './ranking-history.js';
 import {licensePayments, describeInput, recordRanking, rankingStore} from './activity.js';
 import {languages, translate} from './i18n.js';
 import {expectedTbyRaw, formatUnits, usdPerTby} from './units.js';
@@ -239,12 +240,52 @@ let rankingPage = 0;
 const poolSamples = new Map();
 const pageSize = 50;
 
+let history, historyKey, historyController, historyActive = false;
+let descending = true;
+function syncHistory(selected) {
+  const days = Number($('history-window').value);
+  const key = historyActive && !demo && rankings && settings.wallets.length ?
+    [rankings.through, selected, days].join(':') : '';
+  if (key === historyKey) return;
+  historyKey = key;
+  historyController?.abort();
+  history = undefined;
+  if (!key) return;
+  const pools = rankings.pools.filter(pool => !selected || String(pool.id) === selected);
+  const controller = historyController = new AbortController();
+  history = {values: new Map(), done: 0, total: days * pools.length, indexed: 0, missing: 0};
+  void collectHistory(rankings, pools, days, controller.signal, result => {
+    history = result;
+    renderRankings();
+  }).catch(error => { if (!controller.signal.aborted) { rankingError = error; renderRankings(); } });
+}
+$('history-window').onchange = $('history-sort').onchange = () => {
+  historyActive = true;
+  rankingPage = 0;
+  renderRankings();
+};
+$('history-direction').onclick = () => {
+  descending = !descending;
+  $('history-direction').textContent = descending ? '↓' : '↑';
+  rankingPage = 0;
+  renderRankings();
+};
+new IntersectionObserver(entries => {
+  if (entries.some(entry => entry.isIntersecting)) {
+    historyActive = true;
+    renderRankings();
+  }
+}).observe($('rankings'));
+
 function renderRankings() {
   const selector = $('ranking-pool');
   const selected = rankings?.pools.some(pool => String(pool.id) === selector.value) ? selector.value : '';
   selector.replaceChildren(new Option(t('allPools'), ''), ...(rankings?.pools ?? []).map(pool =>
     new Option(t('pool', {id: pool.id}), String(pool.id))));
   selector.value = selected;
+  syncHistory(selected);
+  $('history-progress').textContent = history ? t('historyProgress', history) +
+    (history.noKey ? ' · ' + t('subscanKey') : '') : '';
   $('refresh-ranking').textContent = t(rankings ? 'refreshRankings' : 'loadRankings');
   $('refresh-ranking').disabled = rankingLoading || recordedDay === todayUtc();
   $('ranking-day').disabled = rankingLoading;
@@ -252,6 +293,7 @@ function renderRankings() {
   if (rankingLoading) status.push(t('loadingRankings'));
   if (rankingError) status.push(t('rankingFailed'), providerMessage(rankingError));
   if (rankings) {
+    if (rankings.reconstructed) status.push(t('archiveRanking'));
     status.push(t('rankingSummary', {
       pools: rankings.pools.filter(pool => pool.count !== null).length, licenses: rankings.rows.length,
       time: timeFormat.format(new Date(rankings.asOf)) + ' UTC'
@@ -277,6 +319,13 @@ function renderRankings() {
     licenseInventories.get(wallet.address)?.data?.licenses.map(license => license.id) ?? []));
   const rows = rankings?.rows.filter(row => (!selected || String(row.pool) === selected) &&
     (!$('ranking-mine').checked || mine.has(row.id))) ?? [];
+  const sort = $('history-sort').value;
+  if (sort) rows.sort((a,b) => {
+    const x = historyValue(history, a.id, sort), y = historyValue(history, b.id, sort);
+    if (x == null || y == null) return Number(x == null) - Number(y == null);
+    return descending ? y - x : x - y;
+  });
+  else if (!descending) rows.reverse();
   const pages = Math.ceil(rows.length / pageSize);
   rankingPage = Math.max(0, Math.min(rankingPage, pages - 1));
   $('ranking-prev').disabled = rankingPage === 0;
@@ -284,13 +333,19 @@ function renderRankings() {
   $('ranking-page').textContent = pages ? (rankingPage + 1) + ' / ' + pages : '';
   const table = $('ranking-rows');
   table.replaceChildren();
-  if (!rows.length && rankings) emptyRow(table, t('rankingEmpty'), 9);
+  if (!rows.length && rankings) emptyRow(table, t('rankingEmpty'), 14);
   for (const row of rows.slice(rankingPage * pageSize, (rankingPage + 1) * pageSize)) {
     const probe = rankings.probes[row.id];
     const label = mine.has(row.id) ? element('strong', row.id) : row.id;
     appendRow(table, [
       String(row.overallRank ?? '—'), String(row.poolRank ?? '—'), t('pool', {id: row.pool}), label,
       row.score === null ? '—' : row.score + ' / 100',
+      ...['attempts','failed','successRate','penalties','proofs'].map(key => {
+        const value = historyValue(history, row.id, key);
+        if (value == null) return '—';
+        if (key === 'successRate') return percentFormat.format(value / 100);
+        return (['attempts','failed'].includes(key) && history.indexed < history.total ? '≥' : '') + value;
+      }),
       row.lastProof ? timeFormat.format(new Date(row.lastProof)) + ' UTC' : '—',
       String(row.penalty), storageFormat.format(Number(row.provedMiB) / 1024) + ' GiB',
       probe === undefined ? '—' : t(probe ? 'tcpYes' : 'tcpNo')
@@ -339,7 +394,8 @@ async function refreshRankings() {
     }
     const selected = historySelect.value;
     const wasLatest = !selected || selected === historySelect.options[0]?.value;
-    historySelect.replaceChildren(...days.reverse().map(date => new Option(date + ' UTC', date)));
+    const recent = Array.from({length: 30}, (_, i) => new Date(Date.parse(day) - i * 86400000).toISOString().slice(0, 10));
+    historySelect.replaceChildren(...[...new Set([...recent, ...days])].sort().reverse().map(date => new Option(date + ' UTC', date)));
     historySelect.value = wasLatest ? day : selected;
     rankings = await rankingStore(store => store.get(historySelect.value));
     recordedDay = day;
@@ -355,12 +411,27 @@ async function refreshRankings() {
 
 historySelect.onchange = async () => {
   const day = historySelect.value;
-  const record = await rankingStore(store => store.get(day));
-  if (day !== historySelect.value) return;
-  rankings = record;
-  rankingPage = 0;
+  rankingLoading = true;
+  rankingError = undefined;
+  rankings = undefined;
   renderRankings();
-  void refreshPoolSample();
+  try {
+    let record = await rankingStore(store => store.get(day));
+    if (!record) {
+      const response = await fetch('/api/rankings?' + new URLSearchParams({date: day}));
+      record = await response.json();
+      if (!response.ok || !record.reconstructed || record.asOf.slice(0,10) !== day) throw new Error('Archive unavailable');
+      await rankingStore(store => store.put(record, day), true);
+    }
+    rankings = record;
+    rankingPage = 0;
+  } catch (error) {
+    rankingError = error;
+  } finally {
+    rankingLoading = false;
+    renderRankings();
+    void refreshPoolSample();
+  }
 };
 $('refresh-ranking').onclick = refreshRankings;
 setInterval(refreshRankings, 5 * 60 * 1000);
@@ -394,7 +465,10 @@ function render() {
   }
   $('arrange-layout').hidden = onboarding;
   lock.hidden = onboarding || !desktop;
-  if (onboarding) return;
+  if (onboarding) {
+    syncHistory('');
+    return;
+  }
   renderScanStatus();
   renderRankings();
   const data = demo ? example() : result;

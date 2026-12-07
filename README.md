@@ -231,8 +231,21 @@ kan meerdere interne handelingen bevatten. Poolstatistieken tonen aantallen
 per selector wanneer Subscan deze meelevert.
 
 Rankings bewaart per UTC-dag één meting in de lokale IndexedDB. De datumkeuze
-toont het toenmalige algemene en poolklassement. Ontbrekende dagen worden
-niet met de huidige stand ingevuld. Het Windows-dashboard controleert dit
+toont het toenmalige algemene en poolklassement. Kies een ontbrekende datum in de laatste 30 dagen om de stand op het laatste
+gefinaliseerde blok van die UTC-dag te reconstrueren. De app markeert zo'n stand.
+
+In Rankings kies je 1, 3, 7 of 30 UTC-kalenderdagen tot het blok van de gekozen stand.
+Bij openen van het paneel laadt de app de recentste pooldagen eerst. De poolfilter
+beperkt de opvraag en de telling tot die pool. In het algemene overzicht telt de app
+per licentie over alle pools uit de gekozen stand. Voltooide resultaten worden
+lokaal bewaard. Kleine intervallen binnen dezelfde vier uur kunnen onzichtbaar zijn:
+de kolommen voor bewijzen en positieve penaltyverschillen zijn ondergrenzen.
+Subscan levert met een API-sleutel gepagineerde transacties per pool en blokbereik.
+Alleen directe nodesnapshots met verifieerbare licentie-ID tellen mee. De kolom
+voor mislukte snapshots gebruikt de transactiestatus. Een penaltystijging is
+een aparte protocolmeting. Eén fout kan in beide bronnen zichtbaar zijn.
+De succeskanskolom toont het waargenomen percentage bij volledige indexdekking.
+Kies een kolom in het sorteermenu en gebruik de pijl voor de sorteerrichting. Het Windows-dashboard controleert dit
 zolang het geopend is. Android plant daarnaast een achtergrondtaak zodra de
 app na installatie is geopend. Android bepaalt het uitvoermoment en vereist
 netwerkverbinding. Het wissen van de app- of browsergegevens wist het log.

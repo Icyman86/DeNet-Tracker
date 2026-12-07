@@ -44,9 +44,9 @@ function rankNodes(nodes) {
   });
 }
 
-async function readRankings(rpc) {
+async function readRankings(rpc, blockTag = 'finalized') {
   if (await rpc('eth_chainId') !== '0xd0a') throw new Error('Unexpected chain');
-  const head = await rpc('eth_getBlockByNumber', ['finalized', false]);
+  const head = await rpc('eth_getBlockByNumber', [blockTag, false]);
   const tag = head.number;
   const time = Number(head.timestamp);
   const call = (to, data) => rpc('eth_call', [{to, data: '0x' + data}, tag]);
@@ -143,4 +143,4 @@ async function readPoolTransactions(pool, apiKey, signal, fetcher = fetch) {
   return {state: 'sample', methodCounts, total: transactions.size, failed: [...transactions.values()].filter(success => !success).length};
 }
 
-module.exports = {readRankings, rankNodes, qualityScore, decodeChallenge, readPoolTransactions};
+module.exports = {helper, helperHash, readRankings, rankNodes, qualityScore, decodeChallenge, readPoolTransactions};

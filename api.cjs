@@ -1,3 +1,4 @@
+const {poolDay, blockFinder} = require('./history.cjs');
 const {scan, verifiedProfiles, pool26Implementation} = require('./tracker.cjs');
 const {readLicenses, managerHash} = require('./licenses.cjs');
 const {readRankings, readPoolTransactions} = require('./rankings.cjs');
@@ -59,6 +60,7 @@ function createApi({extraRpcs = [], apiKey, loadProfiles = verifiedProfiles,
     ...extraRpcs,
     'https://peaq.api.onfinality.io/public', ...rpcUrls
   ].filter(Boolean);
+  const before = blockFinder();
   let rankingSnapshot;
   const poolSamples = new Map();
 
@@ -76,8 +78,34 @@ function createApi({extraRpcs = [], apiKey, loadProfiles = verifiedProfiles,
   return async function handleApi(url, signal) {
     const rpcOptions = {signal};
     const send = (status, data) => ({status, data});
+    if (url.pathname === '/api/ranking-history') {
+      const day = url.searchParams.get('date'), pool = url.searchParams.get('pool');
+      const through = url.searchParams.get('through');
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(day) || !Number.isFinite(Date.parse(day)) ||
+          !/^[1-9]\d{0,2}$/.test(pool) || !/^0x[0-9a-f]{1,10}$/i.test(through)) return send(400, {error:'Invalid history range'});
+      try {
+        return send(200, await withRpcFallback(rankingRpcs, rpc =>
+          poolDay(rpc, pool, day, Number(through), before, apiKey, signal), rpcOptions));
+      } catch (error) { return send(502, {error:error.message}); }
+    }
     if (url.pathname === '/api/rankings') {
       try {
+        const day = url.searchParams.get('date');
+        if (day) {
+          const end = Date.parse(day + 'T00:00:00Z') / 1000 + 86400;
+          if (!/^\d{4}-\d{2}-\d{2}$/.test(day) || !Number.isFinite(end) || end > Date.now()/1000)
+            return send(400, {error: 'Invalid archive date'});
+          const result = await withRpcFallback(rankingRpcs, async (rpc, provider) => {
+            if (await rpc('eth_chainId') !== '0xd0a') throw new Error('Unexpected chain');
+            const head = await rpc('eth_getBlockByNumber', ['finalized', false]);
+            if (Number(head.timestamp) < end) throw new Error('RPC behind');
+            const block = await before(rpc, end, Number(head.number));
+            const snapshot = await readRankings(rpc, '0x' + block.toString(16));
+            if (snapshot.asOf.slice(0,10) !== day || snapshot.missingPools.length) throw new Error('Incomplete archive');
+            return {...snapshot, provider, reconstructed: true, probes: {}, scannedAt: new Date().toISOString()};
+          }, rpcOptions);
+          return send(200, result);
+        }
         return send(200, await loadRanking(signal));
       } catch (error) {
         return send(502, {error: error.message});

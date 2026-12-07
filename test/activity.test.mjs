@@ -16,3 +16,14 @@ test('input method labels cover all six supplied selectors plus observed batches
     ['joinPool','confirmReach','nodeSnapshot','userSnapshot','networkStorage','userStorage','batchCall','unknownMethod']);
   assert.equal(describeInput('0x'), null);
 });
+
+test('historical success rate needs complete index coverage and at least one attempt', async () => {
+  const {historyValue} = await import('../public/ranking-history.js');
+  const data = {values:new Map([['20', {attempts:120,failed:7}]]), indexed:1, total:2};
+  assert.equal(historyValue(data,'20','successRate'),null);
+  assert.equal(historyValue(data,'21','attempts'),null);
+  data.indexed = 2;
+  assert.equal(historyValue(data,'20','successRate'),100*113/120);
+  assert.equal(historyValue(data,'21','attempts'),0);
+  assert.equal(historyValue(data,'21','successRate'),null);
+});

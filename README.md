@@ -250,6 +250,28 @@ zolang het geopend is. Android plant daarnaast een achtergrondtaak zodra de
 app na installatie is geopend. Android bepaalt het uitvoermoment en vereist
 netwerkverbinding. Het wissen van de app- of browsergegevens wist het log.
 
+## Gemiste TBY en synchronisatie
+
+De kolom voor opeenvolgende penalties toont de stand op het meetblok, met
+10 als uitzettingsgrens. Bij een herkende uitbetalingsbatch met TBY-transfers
+van de pool vergelijkt de tracker de licentietoestand vóór en na het blok.
+Een stijging van precies één strafpunt bij hetzelfde bewijsblok telt als
+waargenomen gemiste cyclus. De tracker schat het verlies met de fondsstand
+vóór het blok gedeeld door 30, vermenigvuldigd met de eerder bewezen opslag
+van de licentie gedeeld door de totale opslag van de pool. De kolom vermeldt
+hoeveel van de gevonden gemiste cycli konden worden gewaardeerd.
+Blokken zonder herkenbare uitbetaling, gewijzigde poolleden en onvolledige
+archiefgegevens beperken de dekking. Een stijging tussen twee vieruursmetingen
+wordt niet als een afzonderlijk geprijsde cyclus toegevoegd.
+
+RPC en Subscan hebben afzonderlijke voortgang en caches. Subscan vereist een
+eigen API-sleutel. Voor rankings kun je die op localhost, HTTPS en Android
+in Instellingen opslaan. De pc-versie ondersteunt ook SUBSCAN_API_KEY.
+Bij een geweigerde sleutel of een aanvraaglimiet loopt de RPC-scan door.
+Met **Synchronisatie opnieuw proberen** worden ontbrekende of onvolledige
+resultaten opnieuw opgevraagd. Het eigen-licentiefilter beperkt deze scan
+tot de pools van die licenties op het gekozen meetmoment.
+
 ## Android
 
 [Download de zelfstandige Android-APK](downloads/DeNet-Tracker-Android.apk)

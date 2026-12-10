@@ -75,17 +75,20 @@ function createApi({extraRpcs = [], apiKey, loadProfiles = verifiedProfiles,
     return rankingSnapshot;
   }
 
-  return async function handleApi(url, signal) {
+  return async function handleApi(url, signal, historyApiKey = apiKey) {
     const rpcOptions = {signal};
     const send = (status, data) => ({status, data});
-    if (url.pathname === '/api/ranking-history') {
+    if (url.pathname === '/api/ranking-index-status') return send(200, {hasKey: Boolean(historyApiKey)});
+    if (url.pathname === '/api/ranking-history' || url.pathname === '/api/ranking-index') {
+      const indexOnly = url.pathname === '/api/ranking-index';
+      if (indexOnly && !historyApiKey) return send(200, {hasKey:false});
       const day = url.searchParams.get('date'), pool = url.searchParams.get('pool');
       const through = url.searchParams.get('through');
       if (!/^\d{4}-\d{2}-\d{2}$/.test(day) || !Number.isFinite(Date.parse(day)) ||
           !/^[1-9]\d{0,2}$/.test(pool) || !/^0x[0-9a-f]{1,10}$/i.test(through)) return send(400, {error:'Invalid history range'});
       try {
         return send(200, await withRpcFallback(rankingRpcs, rpc =>
-          poolDay(rpc, pool, day, Number(through), before, apiKey, signal), rpcOptions));
+          poolDay(rpc, pool, day, Number(through), before, historyApiKey, signal, indexOnly), rpcOptions));
       } catch (error) { return send(502, {error:error.message}); }
     }
     if (url.pathname === '/api/rankings') {
@@ -125,10 +128,11 @@ function createApi({extraRpcs = [], apiKey, loadProfiles = verifiedProfiles,
         } catch (error) { return send(502, {error: error.message}); }
       }
       if (!pool) return send(404, {error: 'Pool unavailable'});
+      if (!historyApiKey) return send(200, {state:'noKey'});
       const saved = poolSamples.get(pool.address);
       if (saved && Date.now() - saved.time < 120000) return send(200, saved.data);
       try {
-        const data = await readPoolTransactions(pool.address, apiKey, signal);
+        const data = await readPoolTransactions(pool.address, historyApiKey, signal);
         poolSamples.set(pool.address, {data, time: Date.now()});
         if (poolSamples.size > 50) poolSamples.delete(poolSamples.keys().next().value);
         return send(200, data);

@@ -415,5 +415,5 @@ async function scan(rpc, wallets, days, {now = Date.now(), profiles = verifiedPr
 
 module.exports = {
   scan, verifiedProfiles, decodeSnapshot,
-  manager, pool26Implementation, uint, encode, decodeMembers, sha256
+  manager, tby, transfer, pool26Implementation, uint, encode, decodeMembers, sha256
 };

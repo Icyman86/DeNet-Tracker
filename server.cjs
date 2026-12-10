@@ -71,7 +71,7 @@ const server = http.createServer(async (req, res) => {
   };
   if (req.method !== 'GET') return send(405, {error: 'Methode niet toegestaan.'});
   if (url.pathname.startsWith('/api/')) {
-    const {status, data} = await handleApi(url, controller.signal);
+    const {status, data} = await handleApi(url, controller.signal, req.headers['x-subscan-key'] || undefined);
     return send(status, data);
   }
   const file = Object.hasOwn(files, url.pathname) && files[url.pathname];

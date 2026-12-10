@@ -241,24 +241,51 @@ const poolSamples = new Map();
 const pageSize = 50;
 
 let history, historyKey, historyController, historyActive = false;
-let descending = true;
+let descending = true, retryHistory = false, historyPaint;
 function syncHistory(selected) {
   const days = Number($('history-window').value);
+  const ownIds = new Set(settings.wallets.flatMap(w => licenseInventories.get(w.address)?.data?.licenses.map(node => node.id) ?? []));
+  const ownPools = new Set(rankings?.rows.filter(row => ownIds.has(row.id)).map(row => row.pool));
+  const pools = rankings?.pools.filter(pool => (!selected || String(pool.id) === selected) &&
+    (!$('ranking-mine').checked || ownPools.has(pool.id))) ?? [];
   const key = historyActive && !demo && rankings && settings.wallets.length ?
-    [rankings.through, selected, days].join(':') : '';
+    [rankings.through, selected, days, pools.map(p => p.id)].join(':') : '';
   if (key === historyKey) return;
   historyKey = key;
   historyController?.abort();
   history = undefined;
   if (!key) return;
-  const pools = rankings.pools.filter(pool => !selected || String(pool.id) === selected);
+  if (!pools.length) return;
   const controller = historyController = new AbortController();
   history = {values: new Map(), done: 0, total: days * pools.length, indexed: 0, missing: 0};
   void collectHistory(rankings, pools, days, controller.signal, result => {
+    if (controller.signal.aborted) return;
     history = result;
-    renderRankings();
-  }).catch(error => { if (!controller.signal.aborted) { rankingError = error; renderRankings(); } });
+    if (!historyPaint) historyPaint = setTimeout(() => { historyPaint = undefined; renderRankings(); }, 150);
+  }, retryHistory).catch(error => { if (!controller.signal.aborted) { rankingError = error; renderRankings(); } });
 }
+if (window.isSecureContext) {
+  $('index-key-label').hidden = false;
+  const input = $('index-key');
+  input.value = localStorage.getItem('denet-subscan-key') || '';
+  input.onchange = () => {
+    localStorage.setItem('denet-subscan-key', input.value.trim());
+    window.dispatchEvent(new Event('denet-key-change'));
+  };
+}
+function retrySync() {
+  retryHistory = true;
+  historyKey = null;
+  historyActive = true;
+  renderRankings();
+  retryHistory = false;
+}
+$('history-retry').onclick = retrySync;
+window.addEventListener('denet-key-change', () => {
+  poolSamples.clear();
+  retrySync();
+  void refreshPoolSample();
+});
 $('history-window').onchange = $('history-sort').onchange = () => {
   historyActive = true;
   rankingPage = 0;
@@ -285,7 +312,9 @@ function renderRankings() {
   selector.value = selected;
   syncHistory(selected);
   $('history-progress').textContent = history ? t('historyProgress', history) +
-    (history.noKey ? ' · ' + t('subscanKey') : '') : '';
+    (history.issue ? ' · Subscan: ' + t(({noKey:'indexKey', auth:'indexAuth', limit:'indexLimit', error:'poolTxUnavailable'})[history.issue]) : '') +
+    (history.lossMissing ? ' · ' + t('lossTby') + ' — (' + history.lossMissing + ')' : '') : '';
+  $('history-retry').disabled = !!history && !history.finished && !['auth','limit','error'].includes(history.issue);
   $('refresh-ranking').textContent = t(rankings ? 'refreshRankings' : 'loadRankings');
   $('refresh-ranking').disabled = rankingLoading || recordedDay === todayUtc();
   $('ranking-day').disabled = rankingLoading;
@@ -306,7 +335,7 @@ function renderRankings() {
   $('ranking-status').textContent = status.join(' ');
   const sample = poolSamples.get(selected);
   $('ranking-transactions').textContent = selected && historySelect.value === todayUtc() ? t({
-    loading: 'poolTxLoading', noKey: 'poolTxKey', sample: 'poolTxSample', failed: 'poolTxUnavailable'
+    loading: 'poolTxLoading', noKey: 'indexKey', sample: 'poolTxSample', failed: 'poolTxUnavailable'
   }[sample?.state] ?? 'poolTxLoading', sample) : '';
 
   if (selected && historySelect.value === todayUtc() && sample?.methodCounts) {
@@ -323,7 +352,7 @@ function renderRankings() {
   if (sort) rows.sort((a,b) => {
     const x = historyValue(history, a.id, sort), y = historyValue(history, b.id, sort);
     if (x == null || y == null) return Number(x == null) - Number(y == null);
-    return descending ? y - x : x - y;
+    return (x < y ? -1 : x > y ? 1 : 0) * (descending ? -1 : 1);
   });
   else if (!descending) rows.reverse();
   const pages = Math.ceil(rows.length / pageSize);
@@ -333,7 +362,7 @@ function renderRankings() {
   $('ranking-page').textContent = pages ? (rankingPage + 1) + ' / ' + pages : '';
   const table = $('ranking-rows');
   table.replaceChildren();
-  if (!rows.length && rankings) emptyRow(table, t('rankingEmpty'), 14);
+  if (!rows.length && rankings) emptyRow(table, t('rankingEmpty'), 15);
   for (const row of rows.slice(rankingPage * pageSize, (rankingPage + 1) * pageSize)) {
     const probe = rankings.probes[row.id];
     const label = mine.has(row.id) ? element('strong', row.id) : row.id;
@@ -346,8 +375,10 @@ function renderRankings() {
         if (key === 'successRate') return percentFormat.format(value / 100);
         return (['attempts','failed'].includes(key) && history.indexed < history.total ? '≥' : '') + value;
       }),
+      history?.values.get(row.id)?.loss != null && (history.values.get(row.id).priced || !history.values.get(row.id).misses)
+        ? '≈ ' + formatUnits(history.values.get(row.id).loss, 18, 1, 18, locale()) + ' (' + history.values.get(row.id).priced + '/' + history.values.get(row.id).misses + ')' : '—',
       row.lastProof ? timeFormat.format(new Date(row.lastProof)) + ' UTC' : '—',
-      String(row.penalty), storageFormat.format(Number(row.provedMiB) / 1024) + ' GiB',
+      row.penalty + ' / 10', storageFormat.format(Number(row.provedMiB) / 1024) + ' GiB',
       probe === undefined ? '—' : t(probe ? 'tcpYes' : 'tcpNo')
     ]);
     if (mine.has(row.id)) table.lastElementChild.classList.add('own-license');
@@ -360,7 +391,9 @@ async function refreshPoolSample() {
   poolSamples.set(pool, {state: 'loading'});
   renderRankings();
   try {
-    const response = await fetch('/api/pool-transactions?' + new URLSearchParams({pool}));
+    const response = await fetch('/api/pool-transactions?' + new URLSearchParams({pool}), {
+      headers: {'X-Subscan-Key': localStorage.getItem('denet-subscan-key') || ''}
+    });
     if (!response.ok) throw new Error('HTTP ' + response.status);
     poolSamples.set(pool, await response.json());
   } catch {

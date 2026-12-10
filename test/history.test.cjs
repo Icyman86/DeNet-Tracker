@@ -31,3 +31,35 @@ test('paginate indexed snapshots and count distinct failed attempts per decoded 
     {'2135':{attempts:120,failed:7}});
   assert.deepEqual(pages,[0,1]);
 });
+
+test('estimate a missed payout using only pre-payout raw amounts', () => {
+  const {missedReward} = require('../history.cjs');
+  assert.equal(missedReward(2388431878904608n,42885n,1508936n),2262695946610n);
+  assert.equal(missedReward(2431698670282032n,47096n,1531692n) +
+    missedReward(2489807553154666n,47403n,1538107n),5050088019372n);
+  assert.equal(missedReward(1n,10n,0n),null);
+});
+
+test('one missed cycle per pool batch, even with repeated transfer logs', async () => {
+  const {cycleLosses} = require('../history.cjs');
+  const {tby,transfer,encode} = require('../tracker.cjs');
+  const pool = '0x' + '1'.repeat(40);
+  const hash = '0x'+'a'.repeat(64);
+  const log = {address:tby, topics:[transfer,'0x'+encode(pool)],blockNumber:'0x10',transactionHash:hash};
+  const rpc = async method => method === 'eth_getLogs' ? [log,log] : {
+    hash,blockNumber:'0x10',to:'0xc992df3948bde3dd401019b15dc9fcd27f0a3435',
+    input:'0x7177db87'+encode(32)+encode(1)+encode(26)
+  };
+  const stateAt = async block => [
+    {id:'2135', penalty:block === 16 ? 1 : 0, proofBlock:'0xc',provedMiB:'47096'},
+    {id:'20', penalty:0, proofBlock:'0xc',provedMiB:'100'}
+  ];
+  const call = async (_,selector,block) => {
+    assert.equal(block,15);
+    return '0x'+encode(selector==='96f1a1cc'?2431698670282032n:1531692n);
+  };
+  const data = await cycleLosses(rpc,pool,26,10,20,stateAt,call);
+  assert.equal(data.cycles,1);
+  assert.deepEqual(data.losses['2135'],{misses:1,priced:1,raw:String(2431698670282032n/30n*47096n/1531692n)});
+  assert.equal(data.losses['20'].misses,0);
+});

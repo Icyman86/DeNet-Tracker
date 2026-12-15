@@ -1,3 +1,4 @@
+const {dashboardVersion} = require('./scripts/dashboard-version.cjs');
 const http = require('node:http');
 const {readFile} = require('node:fs/promises');
 const {join, dirname} = require('node:path');
@@ -78,7 +79,7 @@ const server = http.createServer(async (req, res) => {
   if (!file) return send(404, {error: 'Pagina niet gevonden.'});
   try {
     const content = packaged ? getAsset(file[0], 'utf8') : await readFile(join(__dirname, 'public', file[0]));
-    send(200, content, file[1]);
+    send(200, file[0] === 'index.html' ? dashboardVersion(content) : content, file[1]);
   }
   catch { send(500, {error: 'Bestand kon niet worden geladen.'}); }
 });

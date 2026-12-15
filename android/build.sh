@@ -16,7 +16,8 @@ mkdir -p "$work/classes" "$work/dex" "$root/dist"
 sources=("$root"/android/src/net/denet/tracker/*.java)
 
 mkdir -p "$work/assets"
-cp "$root/public/index.html" "$root/public/style.css" "$work/assets/"
+node "$root/scripts/dashboard-version.cjs" "$root/public/index.html" > "$work/assets/index.html"
+cp "$root/public/style.css" "$work/assets/"
 "$root/node_modules/.bin/esbuild" "$root/android/dashboard.js" --bundle --platform=browser \
   --format=iife --outfile="$work/assets/app.js"
 cp "$root/android/ranking.html" "$work/assets/"

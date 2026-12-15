@@ -3,6 +3,7 @@ const {scan, verifiedProfiles, pool26Implementation} = require('./tracker.cjs');
 const {readLicenses, managerHash} = require('./licenses.cjs');
 const {readRankings, readPoolTransactions} = require('./rankings.cjs');
 const {withRpcFallback} = require('./rpc.cjs');
+const {poolEconomics} = require('./economics.cjs');
 const quickNodes = ['https://quicknode1.peaq.xyz', 'https://quicknode2.peaq.xyz', 'https://quicknode3.peaq.xyz'];
 const denetRpc = 'https://rpc.denetwork.xyz';
 function createApi({extraRpcs = [], apiKey, loadProfiles = verifiedProfiles,
@@ -205,7 +206,18 @@ function createApi({extraRpcs = [], apiKey, loadProfiles = verifiedProfiles,
           scanCheckpoints.delete(cacheKey);
           scanCheckpoints.set(cacheKey, result);
           if (scanCheckpoints.size > 8) scanCheckpoints.delete(scanCheckpoints.keys().next().value);
-          return {...result, provider};
+          const economics = {};
+          const activePools = new Set(result.rows.filter(row => row.kind === 'pool').map(row => row.from));
+          for (const inventory of storageInventories) for (const license of inventory.licenses) {
+            if (license.poolAddress) activePools.add(license.poolAddress);
+          }
+          for (const pool of activePools) {
+            try {
+              economics[pool] = await poolEconomics(rpc, pool, profiles.get(pool)?.id,
+                result.rows.filter(row => row.from === pool), result.through);
+            } catch { signal.throwIfAborted(); }
+          }
+          return {...result, economics, provider};
         }, rpcOptions);
         logAmounts(data);
         return send(200, {...data, warnings: [...inventoryWarnings, ...data.warnings],

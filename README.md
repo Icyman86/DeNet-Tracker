@@ -291,3 +291,13 @@ geen Windows-codehandtekening.
 Bouw met Node.js 24.22.3 via `npm ci` en `npm run build:windows`. De build
 controleert de SHA-256-hashes van de officiële Node.js-programma's en schrijft
 beide architecturen naar `dist/`.
+
+### Verwachte opbrengst en klanttegoed
+
+Het dashboard schat de volgende uitbetaling per pool en beloningswallet. Het gebruikt het fonds op het gescande blok en het aandeel in bewezen opslag vlak vóór de laatste waargenomen uitbetalingsronde. Dit veronderstelt dat de licenties, hun begunstigden en hun opslagaandelen gelijk blijven. Per licentie rekent de scanner in gehele eenheden van 10⁻¹⁸ TBY met `(fonds / 30) × bewezen opslag / totale bewezen opslag`. Beide opslagwaarden hebben dezelfde contracteenheid. De historische vergelijking herhaalt de berekening met het fonds vóór de betaling. Gedeelde ERC-20-transfers tellen één keer per wallet. De afzonderlijke opslagbenchmark gebruikt 1 TBY per decimale TB per jaar.
+
+Voor pool 26 kwamen de drie ERC-20-transfers in de testfixture overeen met respectievelijk 2589971665505, 2580523897373 en 2572669601610 basiseenheden. De staat van licentie 2135 op de drie voorgaande blokken verklaart deze bedragen. Een numerieke overeenkomst bewijst op zichzelf geen toewijzing aan een licentie.
+
+De klantlijst toont accounts uit geobserveerde UserRootHashUpdated-events en directe deposit/depositFor-stortingen in de laatste 2.000 blokken. Bij depositFor toont de app het account waaraan het contract het tegoed toekent. Een klant zonder recente activiteit kan ontbreken. Het dashboard leest users(address) en het poolfonds afzonderlijk. Voor de ondersteunde implementatie rekent tick(address) met minimaal 102400 opslageenheden, 1048576 eenheden per contract-TB, 31536000 seconden per jaar en maximaal 30 dagen opgebouwde kosten per afschrijving. De opwaardeerdatum schat wanneer het tegoed opraakt bij gelijkblijvende opslag en regelmatige afschrijving.
+
+De ABI komt uit de officiële denode-linux-amd64-release v4.1.4. In pool 26, blok 0xc310d3, daalde het klanttegoed voor 0xc72d22c2105f0498850322f56150b76a8d8615cb met 4403449628995 basiseenheden na 1422 seconden. Dit komt overeen met het minimumtarief in tick(address).

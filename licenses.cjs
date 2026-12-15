@@ -203,4 +203,4 @@ async function readLicenses(rpc, wallet, {apiKey, signal, fetcher = fetch} = {})
   return {licenses, source, sourceWarning, warnings: [...warnings], through: tag};
 }
 
-module.exports = {readLicenses, indexedIds, managerHash};
+module.exports = {readLicenses, indexedIds, managerHash, implementationHash, poolCode, tuple};

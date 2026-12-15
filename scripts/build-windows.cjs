@@ -45,6 +45,7 @@ async function build() {
     buildSync({entryPoints: [join(root, 'server.cjs')], outfile: main,
       bundle: true, platform: 'node', format: 'cjs', target: 'node24'});
     const assets = Object.fromEntries(['index.html', 'style.css', 'app.js', 'activity.js', 'ranking-history.js', 'units.js', 'i18n.js'].map(file => [file, join(root, 'public', file)]));
+    assets['AndroidManifest.xml'] = join(root, 'android', 'AndroidManifest.xml');
     writeFileSync(config, JSON.stringify({
       main, output: blob, assets,
       disableExperimentalSEAWarning: true, useSnapshot: false, useCodeCache: false

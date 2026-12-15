@@ -10,7 +10,7 @@
 <body>
 <aside>
   <button type="button" id="layout-lock" class="panel-control" hidden></button>
-  <a class="brand" href="#overzicht"><b>◈</b> DeNet Tracker</a>
+  <a class="brand" href="#overzicht"><b>◈</b> DeNet Tracker <small>v{{appVersion}}</small></a>
   <nav id="navigation" aria-label="Navigation" data-i18n-label="nav"><a href="#overzicht"><span data-i18n="overview">Overview</span></a><a href="#pools"><span data-i18n="pools">Pools</span></a><a href="#rankings"><span data-i18n="rankings">Rankings</span></a><a href="#licenties"><span data-i18n="licenses">Licenses</span></a><a href="#transacties"><span data-i18n="transactions">Transactions</span></a><a href="#wallets"><span data-i18n="wallets">Wallets</span></a></nav>
   <button id="open-settings" data-i18n="settings">Settings</button>
   <div class="chain">● &nbsp; peaq mainnet</div>
@@ -48,9 +48,11 @@
     <section class="panel" id="pools" data-panel="pools"><div class="head"><div><h2 data-i18n="pools">Pools</h2><p data-i18n="poolHint">Rewards for selected wallets</p></div><button id="add-pool" data-i18n="addPool">Label pool address</button></div><div id="pool-list"></div></section>
   <section class="panel" id="vergelijking" data-panel="comparison">
     <div class="head"><div><h2 data-i18n="comparison">Expected and received storage rewards</h2>
-      <p data-i18n="model">Ideal with constant proven storage and no failed proofs · 1 TB per year = 1 TBY · 1 TBY = US$ 170</p></div></div>
+      <p data-i18n="cycleHint"></p></div></div>
+    <div class="table-wrap"><table><thead><tr><th data-i18n="pools"></th><th data-i18n="wallet"></th><th data-i18n="nextCycle"></th><th data-i18n="cycleReplay"></th><th data-i18n="received"></th><th>Tx</th></tr></thead><tbody id="cycle-rows"></tbody></table></div>
+    <div class="head"><div><h3 data-i18n="benchmark"></h3><p data-i18n="model">Ideal with constant proven storage and no failed proofs · 1 TB per year = 1 TBY · 1 TBY = US$ 170</p></div></div>
     <p id="comparison-period" class="empty"></p>
-    <div class="table-wrap"><table><thead><tr><th data-i18n="rewardWallet">Reward wallet</th><th data-i18n="storage">Proven storage</th><th data-i18n="expected">Expected</th><th data-i18n="receivedPools">Received from pools</th><th data-i18n="difference">Difference</th><th data-i18n="ofExpected">Share of expected</th></tr></thead><tbody id="comparison-rows"></tbody></table></div>
+    <div class="table-wrap"><table><thead><tr><th data-i18n="rewardWallet">Reward wallet</th><th data-i18n="storage">Proven storage</th><th data-i18n="benchmark">Storage benchmark</th><th data-i18n="receivedPools">Received from pools</th></tr></thead><tbody id="comparison-rows"></tbody></table></div>
   </section>
   <section class="panel" id="rankings" data-panel="rankings">
     <div class="head"><div><h2 data-i18n="rankings">Rankings</h2><p data-i18n="rankingMethod">Score out of 100: proof recency (60 points over 24 hours) and penalty (40 points, minus 4 per penalty point).</p></div>

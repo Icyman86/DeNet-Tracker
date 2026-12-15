@@ -195,10 +195,27 @@ function renderChart(data, wallets, daily, units) {
 function renderComparison(data, wallets, rewards, units) {
   const table = $('comparison-rows');
   table.replaceChildren();
+  const cycles = $('cycle-rows');
+  cycles.replaceChildren();
+  const unknown = t('unavailableValue');
+  for (const wallet of wallets) {
+    const poolAddresses = new Set(rewards.filter(r => r.wallet === wallet.address).map(r => r.from));
+    for (const address of poolAddresses) {
+      const estimate = data?.economics?.[address]?.estimates.find(item => item.wallet === wallet.address);
+      const payments = rewards.filter(r => r.wallet === wallet.address && r.from === address);
+      const last = payments.reduce((a, b) => BigInt(a.block ?? 0) > BigInt(b.block ?? 0) ? a : b);
+      const hash = estimate?.hash ?? last.hash;
+      const received = rawSum(payments.filter(r => r.hash === hash));
+      appendRow(cycles, [address, coloredWallet(wallet), estimate ? units(BigInt(estimate.forecast)) : unknown, estimate ? units(BigInt(estimate.raw)) : unknown,
+        hash ? units(received) : unknown,
+        hash ? link(short(hash), 'https://peaq.subscan.io/tx/' + hash) : unknown]);
+    }
+    if (!poolAddresses.size) appendRow(cycles, [unknown, coloredWallet(wallet), unknown, unknown, unknown, '—']);
+  }
   const period = $('comparison-period');
   period.textContent = '';
   if (!data?.throughDate || !wallets.length) {
-    emptyRow(table, t('awaitComparison'), 6);
+    emptyRow(table, t('awaitComparison'), 4);
     return;
   }
   const seconds = Math.max(0, Math.floor((Date.parse(data.throughDate) - Date.parse(data.startDate)) / 1000));
@@ -226,10 +243,8 @@ function renderComparison(data, wallets, rewards, units) {
     const expected = storage == null ? null : expectedTbyRaw(storage, seconds, data.decimals);
     const amount = raw => raw == null ? '—' :
       units(raw) + ' · US$ ' + formatUnits(raw * usdPerTby, data.decimals, 1, 2, locale());
-    const comparable = expected != null && !data.rewardCoverageIncomplete;
-    const ratio = comparable && expected > 0n ? percentFormat.format(Number(actual * 10000n / expected) / 10000) : '—';
     appendRow(table, [coloredWallet(wallet), storage == null ? '—' : storageFormat.format(Number(storage) / 1024) + ' GiB',
-      amount(expected), amount(actual), comparable ? amount(actual - expected) : '—', ratio]);
+      amount(expected), amount(actual)]);
   }
 }
 
@@ -565,6 +580,21 @@ function render() {
     info.append(element('small', t('paymentCount', {n: pool.count}) + ' · ' + (names.get(pool.from) ?? short(pool.from))));
     row.append(element('i', '◇'), info, element('strong', units(pool.amount)));
     poolList.append(row);
+  }
+  const addresses = new Set([...poolTotals.values()].map(pool => pool.from));
+  for (const inv of data?.storageInventories ?? []) for (const license of inv.licenses) {
+    if (license.poolAddress && (!selected || selected === license.beneficiary || selected === license.wallet)) addresses.add(license.poolAddress);
+  }
+  for (const address of addresses) {
+    const detail = data?.economics?.[address];
+    const unknown = t('unavailableValue');
+    poolList.append(element('p', address + ' · ' + t('poolFund') + ' ' + (detail?.fund != null ? units(BigInt(detail.fund)) : unknown)),
+      element('small', t('observedUsers') + ' · ' + t('customer')));
+    if (!detail?.customers.length) poolList.append(element('p', unknown));
+    for (const customer of detail?.customers ?? []) {
+      poolList.append(element('p', [customer.address, customer.remaining != null ? units(BigInt(customer.remaining)) : unknown,
+        customer.refill ? timeFormat.format(new Date(customer.refill)) + ' UTC' : unknown].join(' · ')));
+    }
   }
   for (const pool of settings.pools) {
     const row = element('div', undefined, 'item');

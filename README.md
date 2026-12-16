@@ -301,3 +301,19 @@ Voor pool 26 kwamen de drie ERC-20-transfers in de testfixture overeen met respe
 De klantlijst toont accounts uit geobserveerde UserRootHashUpdated-events en directe deposit/depositFor-stortingen in de laatste 2.000 blokken. Bij depositFor toont de app het account waaraan het contract het tegoed toekent. Een klant zonder recente activiteit kan ontbreken. Het dashboard leest users(address) en het poolfonds afzonderlijk. Voor de ondersteunde implementatie rekent tick(address) met minimaal 102400 opslageenheden, 1048576 eenheden per contract-TB, 31536000 seconden per jaar en maximaal 30 dagen opgebouwde kosten per afschrijving. De opwaardeerdatum schat wanneer het tegoed opraakt bij gelijkblijvende opslag en regelmatige afschrijving.
 
 De ABI komt uit de officiële denode-linux-amd64-release v4.1.4. In pool 26, blok 0xc310d3, daalde het klanttegoed voor 0xc72d22c2105f0498850322f56150b76a8d8615cb met 4403449628995 basiseenheden na 1422 seconden. Dit komt overeen met het minimumtarief in tick(address).
+
+### Controle van versie 2.3.1
+
+Het hoofdscherm telt per geselecteerde wallet de verwachte, verdiende en gemiste beloningen over afsluitingen met waargenomen pooltransfers. Voor iedere historische ronde controleert het de pool, de begunstigde, de opslag en het bewijsblok. Een onleesbare periode of onzekere bewijsstatus geeft een gedeeltelijke telling. De kolom ontvangen komt onafhankelijk uit de ERC-20-logs. Een cyclus waarin niemand een transfer krijgt kan via die logs ontbreken. Het vrije wallets­aldo staat afzonderlijk bovenaan.
+
+Op 30 november 2026 UTC, van peaq-blok 12577561 tot en met 12590075, waren er vijf waargenomen uitbetalingsrondes per pool. Onderstaande bedragen zijn gehele basiseenheden van 10⁻¹⁸ TBY.
+
+| Pool | Licenties | Verdiend | Ontvangen | Gemist |
+|---|---|---:|---:|---:|
+| 19 | 20, 1416 | 19214583661696 | 19214583661696 | 0 |
+| 22 | 1177, 1494, 1530 | 32803227383659 | 32803227383659 | 8182705309515 |
+| 24 | 2075 | 9259011762447 | 9259011762447 | 0 |
+| 26 | 2135 | 9032821199884 | 9032821199884 | 2235583651965 |
+| 28 | 1493 | 11595879618018 | 11595879618018 | 0 |
+
+In blok 12578653 ging log 0x5f van pool 26 naar de beloningswallet. De transfer van 2262695946610 raw komt overeen met de formule voor licentie 2135. Andere transfers van hetzelfde bedrag in die batch gingen naar andere wallets.

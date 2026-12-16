@@ -49,6 +49,7 @@
   <section class="panel" id="vergelijking" data-panel="comparison">
     <div class="head"><div><h2 data-i18n="comparison">Expected and received storage rewards</h2>
       <p data-i18n="cycleHint"></p></div></div>
+    <p data-i18n="cycleCoverage"></p><div class="table-wrap"><table><thead><tr><th data-i18n="wallet"></th><th data-i18n="ifProved"></th><th data-i18n="earnedCycles"></th><th data-i18n="receivedPools"></th><th data-i18n="lossTby"></th><th data-i18n="checkedCycles"></th></tr></thead><tbody id="cycle-totals"></tbody></table></div>
     <div class="table-wrap"><table><thead><tr><th data-i18n="pools"></th><th data-i18n="wallet"></th><th data-i18n="nextCycle"></th><th data-i18n="cycleReplay"></th><th data-i18n="received"></th><th>Tx</th></tr></thead><tbody id="cycle-rows"></tbody></table></div>
     <div class="head"><div><h3 data-i18n="benchmark"></h3><p data-i18n="model">Ideal with constant proven storage and no failed proofs · 1 TB per year = 1 TBY · 1 TBY = US$ 170</p></div></div>
     <p id="comparison-period" class="empty"></p>
@@ -99,6 +100,7 @@
 </main>
 <dialog id="settings-dialog" aria-labelledby="settings-title">
   <h2 id="settings-title" data-i18n="settings">Settings</h2>
+  <p>DeNet Tracker v{{appVersion}}</p>
   <label for="language" data-i18n="language">Language</label>
   <select id="language"></select>
   <label id="index-key-label" hidden><span data-i18n="subscanKey"></span><input id="index-key" type="password" maxlength="256" autocomplete="off"></label>

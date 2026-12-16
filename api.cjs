@@ -13,6 +13,7 @@ function createApi({extraRpcs = [], apiKey, loadProfiles = verifiedProfiles,
     ...extraRpcs,
     ...quickNodes, 'https://peaq.api.onfinality.io/public', 'https://evm.peaq.network', denetRpc
   ].filter(Boolean);
+  const cycleCache = new Map();
   const scanCheckpoints = new Map();
   const address = /^0x[0-9a-f]{40}$/i;
   function decodePoolCandidates(input) {
@@ -211,10 +212,11 @@ function createApi({extraRpcs = [], apiKey, loadProfiles = verifiedProfiles,
           for (const inventory of storageInventories) for (const license of inventory.licenses) {
             if (license.poolAddress) activePools.add(license.poolAddress);
           }
+          const first = BigInt(await before(rpc, Date.parse(result.startDate)/1000, Number(result.through))) + 1n;
           for (const pool of activePools) {
             try {
               economics[pool] = await poolEconomics(rpc, pool, profiles.get(pool)?.id,
-                result.rows.filter(row => row.from === pool), result.through);
+                result.rows.filter(row => row.from === pool), result.through, {wallets,first,cache:cycleCache});
             } catch { signal.throwIfAborted(); }
           }
           return {...result, economics, provider};

@@ -11,15 +11,17 @@ const period = 2592000n;
 const tagOf = height => '0x' + height.toString(16);
 
 function customerCredit(balance, size, last, now) {
-  if (!last || last > now) return {balance: balance.toString(), remaining: null, refill: null};
   const rate = (size < 102400n ? 102400n : size) * unit;
   const divisor = 1048576n * year;
+  const billing = {balance: balance.toString(), billableMiB: (rate / unit).toString(),
+    dailyRaw: (rate * 86400n / divisor).toString(), asOf: new Date(Number(now) * 1000).toISOString()};
+  if (!last || last > now) return {...billing, remaining: null, refill: null};
   const elapsed = now - last;
   const accrued = rate * (elapsed > period ? period : elapsed) / divisor;
   const remaining = balance > accrued ? balance - accrued : 0n;
   const seconds = (remaining * divisor + rate - 1n) / rate;
   const date = now + seconds;
-  return {balance: balance.toString(), remaining: remaining.toString(),
+  return {...billing, remaining: remaining.toString(),
     refill: date < 8640000000000n ? new Date(Number(date) * 1000).toISOString() : null};
 }
 
@@ -35,7 +37,7 @@ function depositCustomer(tx, log, pool) {
   return self ? tx.from.toLowerCase() : '0x' + input.slice(-40);
 }
 
-async function poolEconomics(rpc, pool, poolId, rows, through) {
+async function poolEconomics(rpc, pool, poolId, rows, through, audit) {
   const call = (address, data, tag) => rpc('eth_call', [{to: address, data: '0x' + data}, tag]);
   async function verify(tag) {
     const [proxy, impl, mgr, id] = await Promise.all([
@@ -111,6 +113,8 @@ async function poolEconomics(rpc, pool, poolId, rows, through) {
       data.estimates.push({wallet, hash:row.hash, block:row.block, raw:expected.toString(), forecast:forecast.toString(), received:actual.toString()});
     } catch { /* Missing historical state leaves this estimate unknown. */ }
   }
+  if (audit) data.cycles = await require('./reward-cycles.cjs').auditCycles(rpc, pool, poolId,
+    audit.wallets, audit.first, BigInt(through), verify, audit.cache);
   return data;
 }
 

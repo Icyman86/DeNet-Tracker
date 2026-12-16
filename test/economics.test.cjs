@@ -40,3 +40,24 @@ test('dashboard renders the Android package version', () => {
   const manifest = readFileSync('android/AndroidManifest.xml','utf8');
   assert.ok(dashboardVersion(readFileSync('public/index.html')).includes('v'+manifest.match(/versionName="([^"]+)"/)[1]));
 });
+
+test('block 12578653 prices a successful proof, a confirmed miss and unknown coverage separately', () => {
+  const {proofReward} = require('../reward-cycles.cjs');
+  const words = Array.from({length:9}, () => '0x'+encode(0));
+  words[0] = '0x'+encode(42885);
+  words[3] = '0x'+encode(12578100);
+  const run = (after,proof) => proofReward(2388431878904608n,1508936n,words,after,proof);
+  assert.deepEqual(run(words,12578100n),{expected:2262695946610n,earned:2262695946610n,missed:0n});
+  assert.equal(run(words,12578101n).earned,null);
+  const missed = [...words];
+  missed[6] = '0x'+encode(1);
+  assert.equal(run(missed,12578101n).missed,2262695946610n);
+});
+
+test('historical log range failure is reported separately from a checked zero reward', async () => {
+  const {auditCycles} = require('../reward-cycles.cjs');
+  const data = await auditCycles(async () => { throw Error('archive unavailable'); },
+    fixture.pool,'26',[fixture.wallet],1n,2n,async () => {},new Map());
+  assert.equal(data.gaps,1);
+  assert.equal(data.wallets[fixture.wallet].checked,0);
+});

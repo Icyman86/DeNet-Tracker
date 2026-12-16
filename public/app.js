@@ -195,6 +195,29 @@ function renderChart(data, wallets, daily, units) {
 function renderComparison(data, wallets, rewards, units) {
   const table = $('comparison-rows');
   table.replaceChildren();
+  const totals = $('cycle-totals');
+  totals.replaceChildren();
+  for (const wallet of wallets) {
+    const pools = new Set(rewards.filter(r => r.wallet === wallet.address).map(r => r.from));
+    for (const inv of data?.storageInventories ?? []) for (const license of inv.licenses) {
+      if (license.beneficiary === wallet.address && license.poolAddress) pools.add(license.poolAddress);
+    }
+    const sums = {earned:0n, expected:0n, missed:0n};
+    let checked = 0, partial = Boolean(data?.rewardCoverageIncomplete), measured = false;
+    for (const pool of pools) {
+      const cycles = data?.economics?.[pool]?.cycles;
+      const entry = cycles?.wallets[wallet.address];
+      if (!entry || cycles.gaps || entry.incomplete) partial = true;
+      if (!entry) continue;
+      measured ||= entry.checked > 0;
+      checked += entry.checked;
+      for (const key of Object.keys(sums)) sums[key] += BigInt(entry[key]);
+    }
+    const amount = key => measured ? units(sums[key]) : t('unavailableValue');
+    appendRow(totals, [coloredWallet(wallet), amount('expected'), amount('earned'),
+      data ? units(rawSum(rewards.filter(r => r.wallet === wallet.address))) : '—', amount('missed'),
+      String(checked) + (partial || !measured ? ' · ' + t('poolIncomplete') : '')]);
+  }
   const cycles = $('cycle-rows');
   cycles.replaceChildren();
   const unknown = t('unavailableValue');
@@ -592,8 +615,14 @@ function render() {
       element('small', t('observedUsers') + ' · ' + t('customer')));
     if (!detail?.customers.length) poolList.append(element('p', unknown));
     for (const customer of detail?.customers ?? []) {
-      poolList.append(element('p', [customer.address, customer.remaining != null ? units(BigInt(customer.remaining)) : unknown,
-        customer.refill ? timeFormat.format(new Date(customer.refill)) + ' UTC' : unknown].join(' · ')));
+      const line = element('p');
+      line.append(link(customer.address, 'https://peaq.subscan.io/account/' + customer.address), ' · ',
+        [customer.remaining != null ? units(BigInt(customer.remaining)) : unknown,
+          customer.billableMiB != null ? customer.billableMiB + ' MiB' : unknown,
+          customer.dailyRaw != null ? units(BigInt(customer.dailyRaw)) + ' / 24 h' : unknown,
+          customer.refill ? timeFormat.format(new Date(customer.refill)) + ' UTC' : unknown,
+          customer.asOf ? timeFormat.format(new Date(customer.asOf)) + ' UTC' : unknown].join(' · '));
+      poolList.append(line);
     }
   }
   for (const pool of settings.pools) {

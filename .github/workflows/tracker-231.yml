@@ -1,0 +1,83 @@
+name: Verify and attach v2.3.1 downloads
+on:
+  push:
+    branches: [windows-rpc-fix]
+    paths: [.github/workflows/tracker-231.yml]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify-windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify executable on Windows
+        shell: pwsh
+        run: |
+          $zip = "downloads/v2.3.1/DeNet-Tracker-Windows-x64.zip"
+          Expand-Archive $zip runner-test
+          $app = Start-Process ./runner-test/DeNet-Tracker-Windows-x64.exe -PassThru
+          try {
+            for ($n = 0; $n -lt 30; $n++) {
+              try {
+                $html = (Invoke-WebRequest http://127.0.0.1:3000/ -TimeoutSec 2).Content
+                if ([regex]::Matches($html, 'v2\.3\.1').Count -ge 2) { exit 0 }
+              } catch {}
+              Start-Sleep 1
+            }
+            throw "Desktop version check failed"
+          } finally { Stop-Process -Id $app.Id -ErrorAction SilentlyContinue }
+  attach:
+    needs: verify-windows
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - name: Attach verified desktop and source archives
+        working-directory: downloads/v2.3.1
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          sha256sum -c SHA256SUMS
+          gh release upload v2.3.1 DeNet-Tracker-Windows-x64.zip DeNet-Tracker-Broncode.zip
+  android:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: v2.3.1
+      - name: Check signing configuration
+        env:
+          KEYSTORE_CONFIGURED: ${{ secrets.ANDROID_KEYSTORE_BASE64 != '' }}
+          PASSWORD_CONFIGURED: ${{ secrets.ANDROID_KEYSTORE_PASSWORD != '' }}
+        run: test "$KEYSTORE_CONFIGURED" = true && test "$PASSWORD_CONFIGURED" = true
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24.22.3
+      - name: Prepare build tools
+        run: |
+          sdkmanager "platforms;android-35" "build-tools;35.0.0"
+          npm ci
+      - name: Build and verify update certificate
+        env:
+          KEYSTORE_DATA: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+        run: |
+          umask 077
+          export ANDROID_KEYSTORE="$RUNNER_TEMP/tracker-signing.p12"
+          trap 'rm -f "$ANDROID_KEYSTORE"' EXIT
+          printf '%s' "$KEYSTORE_DATA" | base64 --decode > "$ANDROID_KEYSTORE"
+          unset KEYSTORE_DATA
+          bash android/build.sh
+          verifier="$ANDROID_HOME/build-tools/35.0.0/apksigner"
+          cert() { "$verifier" verify --print-certs "$1" | sed -n 's/^Signer #1 certificate SHA-256 digest: //p'; }
+          old=$(cert downloads/DeNet-Tracker-Android.apk)
+          test -n "$old" && test "$old" = "$(cert dist/DeNet-Tracker-Android.apk)"
+      - name: Attach signed Android update
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload v2.3.1 dist/DeNet-Tracker-Android.apk
